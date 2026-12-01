@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "linuxfruitsaladai.omx-base-bg",
+  "name": "OMX-Base PixelField Background",
+  "version": "1.0.0",
+  "author": "LinuxFruitSalad-HAZK",
+  "description": "Ultra-low-RAM animated Bayer-dithered pixel field and etched OMARCHY wordmark desktop background from OMX-LockScreen-LFS.",
+  "kinds": [
+    "service"
+  ],
+  "entryPoints": {
+    "service": "Background.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.background"
+  },
+  "homepage": "https://github.com/linuxfruitsaladai/OMX-Base-theme"
+}

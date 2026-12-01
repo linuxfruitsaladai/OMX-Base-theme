@@ -1,0 +1,66 @@
+# ── OMX-Base · Omarchy Dark Vivid OLED Theme ─────────────────────────────
+# True-black OLED surfaces paired with a vivid TokyoLED neon color palette.
+
+mode = "dark"
+
+# ── brand & UI tokens ─────────────────────────────────────────────────────
+accent               = "#7aa2f7"
+cursor               = "#c0caf5"
+selection            = "#1f2a4a"
+muted                = "#444b6a"
+selection_foreground = "#dce4ff"
+selection_background = "#1f2a4a"
+
+splash_accent        = "#0db9d7"
+splash_foreground    = "#dce4ff"
+
+# ── true-black OLED surfaces ──────────────────────────────────────────────
+background           = "#000000"
+dark_background      = "#000000"
+darker_background    = "#000000"
+lighter_background   = "#101421"
+
+foreground           = "#b8c2e8"
+dark_foreground      = "#687199"
+light_foreground     = "#c8d2f8"
+bright_foreground    = "#dce4ff"
+
+# ── Hyprland borders ──────────────────────────────────────────────────────
+hyprland_active_border   = "rgba(7aa2f7ee) rgba(0db9d7ee) rgba(bb9af7ee) 45deg"
+hyprland_inactive_border = "rgba(32344a99)"
+
+# ── vivid semantic & ANSI core colors ─────────────────────────────────────
+red                  = "#f7768e"
+yellow               = "#e0af68"
+orange               = "#ff9e64"
+green                = "#9ece6a"
+cyan                 = "#0db9d7"
+blue                 = "#7aa2f7"
+magenta              = "#bb9af7"
+brown                = "#8c5b43"
+
+# ── bright / emphasized variants ──────────────────────────────────────────
+bright_red           = "#ff7a93"
+bright_yellow        = "#ffcb6b"
+bright_green         = "#b9f27c"
+bright_cyan          = "#3ce7ff"
+bright_blue          = "#8fb4ff"
+bright_magenta       = "#cfaeff"
+
+# ── legacy ANSI 0-15 (synced with TokyoLED) ───────────────────────────────
+color0               = "#1a1d2b"
+color1               = "#f7768e"
+color2               = "#9ece6a"
+color3               = "#e0af68"
+color4               = "#7aa2f7"
+color5               = "#ad8ee6"
+color6               = "#0db9d7"
+color7               = "#b8c2e8"
+color8               = "#444b6a"
+color9               = "#ff7a93"
+color10              = "#b9f27c"
+color11              = "#ff9e64"
+color12              = "#8fb4ff"
+color13              = "#bb9af7"
+color14              = "#3ce7ff"
+color15              = "#dce4ff"
