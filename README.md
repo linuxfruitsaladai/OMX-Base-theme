@@ -162,15 +162,35 @@ omarchy icons set Original
 # Double-click desktop (left / right): open wallpaper picker / theme switcher
 ```
 
+### Customizing (Immutable Base Theme — Add as New Theme)
+Bundled theme files in `~/.config/omarchy/themes/omx-base/` (`colors.toml`, `backgrounds/1-omx-base-pixelfield.png`, `backgrounds/2-omx-base-clean.png`, `preview.png`) are installed read-only (`0444`) so `omx-base` stays immutable and updates remain predictable:
+- **Never edit `omx-base` in place.** Instead, copy it as a new independent theme:
+  ```bash
+  cp -r ~/.config/omarchy/themes/omx-base ~/.config/omarchy/themes/my-tokyoled
+  chmod -R u+w ~/.config/omarchy/themes/my-tokyoled
+  # Edit ~/.config/omarchy/themes/my-tokyoled/colors.toml, then:
+  omarchy theme set my-tokyoled
+  ```
+- To add extra wallpapers without modifying `omx-base`, place them in `~/.config/omarchy/backgrounds/omx-base/`.
+
 ### Updating
+If installed via `omarchy plugin add`:
+```bash
+omarchy plugin update linuxfruitsaladai.omx-base-bg
+~/.config/omarchy/plugins/linuxfruitsaladai.omx-base-bg/install.sh
+```
+If cloned manually:
 ```bash
 git pull && ./install.sh
 ```
+`install.sh` validates the plugin in a temporary staging directory before touching `~/.config/omarchy/`, updates only the bundled files as read-only (`0444`/`0555`), preserves any user-added files, and backs up any locally modified bundled files to `~/.local/state/omarchy/backups/omx-base-<timestamp>/`.
 
-### Safe Removal
-Restores Omarchy's built-in `omarchy.background` plugin and removes `omx-base`:
+### Removal
+Prompts for confirmation (or pass `--yes` for non-interactive runs), backs up any locally modified bundled files to `~/.local/state/omarchy/backups/omx-base-uninstall-<timestamp>/`, removes **only** bundled files (preserving any user-added files in `~/.config/omarchy/themes/omx-base` or `~/.config/omarchy/plugins/linuxfruitsaladai.omx-base-bg`), and restores Omarchy's built-in `omarchy.background` plugin:
 ```bash
 ./uninstall.sh
+# Non-interactive:
+./uninstall.sh --yes
 ```
 
 ---
