@@ -4,6 +4,7 @@
   "name": "OMX-Base PixelField Background",
   "version": "1.0.0",
   "author": "LinuxFruitSalad-HAZK",
+  "license": "MIT",
   "description": "Ultra-low-RAM animated Bayer-dithered pixel field and etched OMARCHY wordmark desktop background from OMX-LockScreen-LFS.",
   "kinds": [
     "service"

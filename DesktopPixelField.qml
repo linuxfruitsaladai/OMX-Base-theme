@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import qs.Commons
 import qs.Commons as Commons
 import "PixelFieldModel.js" as Model
 
@@ -171,7 +170,7 @@ Item {
       Commons.Color.urgent
     )
     root.hasPaintedWordmarkOnce = false
-    if (root.cellFade) requestRender(Style.reduceMotion ? 0 : (Date.now() - startTimeMs))
+    if (root.cellFade) requestRender(Commons.Style.reduceMotion ? 0 : (Date.now() - startTimeMs))
   }
 
   onThemeNameChanged: refreshPalette()
@@ -320,7 +319,7 @@ Item {
     root.hasPaintedWordmarkOnce = false
 
     if (root.active || !root.hasPaintedOnce) {
-      requestRender(Style.reduceMotion ? 0 : (Date.now() - startTimeMs))
+      requestRender(Commons.Style.reduceMotion ? 0 : (Date.now() - startTimeMs))
     }
   }
 
@@ -340,16 +339,16 @@ Item {
         etchMode = Model.ETCH_MODES[etchModeIndex]
       }
       if (!cellFade) rebuildGrid()
-      else requestRender(Style.reduceMotion ? 0 : (now - startTimeMs), now)
+      else requestRender(Commons.Style.reduceMotion ? 0 : (now - startTimeMs), now)
     }
   }
 
   function pointerPressed(px, py) {
     if (hitTestWordmark(px, py)) {
-      if (!Style.reduceMotion) triggerEtch()
+      if (!Commons.Style.reduceMotion) triggerEtch()
       return
     }
-    if (Style.reduceMotion) return
+    if (Commons.Style.reduceMotion) return
     activeHoldRipple = { x: px, y: py, startMs: Date.now() }
     frameBusy = true
   }
@@ -379,7 +378,7 @@ Item {
   }
 
   function updateSimulation(nowMs) {
-    var reduce = Style.reduceMotion
+    var reduce = Commons.Style.reduceMotion
     var tSec = reduce ? 0 : root.renderElapsedMs / 1000
     var L = root.cellSize
 
@@ -494,7 +493,7 @@ Item {
 
     onAvailableChanged: {
       if (available && root.cellFade && (root.active || !root.hasPaintedOnce)) {
-        root.requestRender(Style.reduceMotion ? 0 : (Date.now() - root.startTimeMs))
+        root.requestRender(Commons.Style.reduceMotion ? 0 : (Date.now() - root.startTimeMs))
       }
     }
 
@@ -700,7 +699,7 @@ Item {
       var sLutMask = Model.SIN_LUT_SIZE - 1
 
       var nowMs = Date.now()
-      var reduce = root.frameReduce || Style.reduceMotion
+      var reduce = root.frameReduce || Commons.Style.reduceMotion
       var tSec = reduce ? 0 : root.frameTSec
 
       var etchElapsed = reduce ? 10 : Math.max(0, (nowMs - root.etchStartMs) / 1000)
@@ -859,7 +858,7 @@ Item {
     id: animTimer
     interval: root.frameBusy ? Model.FRAME_INTERVAL_ACTIVE_MS : Model.FRAME_INTERVAL_IDLE_MS
     repeat: true
-    running: root.active && !Style.reduceMotion
+    running: root.active && !Commons.Style.reduceMotion
     onTriggered: {
       var now = Date.now()
       root.requestRender(now - root.startTimeMs, now)

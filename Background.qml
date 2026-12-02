@@ -5,9 +5,8 @@ import Quickshell.Hyprland
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Shapes
-import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
+import qs.Ui as Ui
 
 Item {
   id: root
@@ -50,7 +49,7 @@ Item {
   }
 
   function isVideo(path) {
-    return Util.isVideoPath(path)
+    return Commons.Util.isVideoPath(path)
   }
 
   function isPixelField(path) {
@@ -62,7 +61,7 @@ Item {
   }
 
   function imageUrl(path) {
-    return Util.fileUrl(path)
+    return Commons.Util.fileUrl(path)
   }
 
   function panelForScreen(screen) {
@@ -173,8 +172,8 @@ Item {
   }
 
   function setPendingTheme(colorsB64, shellB64) {
-    pendingColorsRaw = Util.decodeBase64(colorsB64)
-    pendingShellRaw = Util.decodeBase64(shellB64)
+    pendingColorsRaw = Commons.Util.decodeBase64(colorsB64)
+    pendingShellRaw = Commons.Util.decodeBase64(shellB64)
     pendingThemeVersion = backgroundVersion
     pendingThemeFallbackTimer.restart()
   }
@@ -184,7 +183,7 @@ Item {
     pendingThemeFallbackTimer.stop()
     Commons.Color.loadColors(pendingColorsRaw)
     Commons.Color.loadShell(pendingShellRaw)
-    Style.scheduleRefresh()
+    Commons.Style.scheduleRefresh()
     pendingThemeVersion = -1
     pendingColorsRaw = ""
     pendingShellRaw = ""
@@ -270,13 +269,13 @@ Item {
   function openSelector() {
     var payload = JSON.stringify({ source: "backgrounds" })
     if (!root.shell || !root.shell.summon("omarchy.image-picker", payload))
-      Util.execArgv(["omarchy-shell", "shell", "summon", "omarchy.image-picker", payload])
+      Commons.Util.execArgv(["omarchy-shell", "shell", "summon", "omarchy.image-picker", payload])
   }
 
   function openThemeSwitcher() {
     var payload = JSON.stringify({ source: "themes" })
     if (!root.shell || !root.shell.summon("omarchy.image-picker", payload))
-      Util.execArgv(["omarchy-shell", "shell", "summon", "omarchy.image-picker", payload])
+      Commons.Util.execArgv(["omarchy-shell", "shell", "summon", "omarchy.image-picker", payload])
   }
 
   Process {
@@ -328,7 +327,7 @@ Item {
     }
   }
 
-  ShellIpc {
+  Commons.ShellIpc {
     target: "background"
 
     function refresh(): void {
@@ -387,7 +386,7 @@ Item {
     property: "revealProgress"
     from: 0
     to: 1
-    duration: Style.duration(840)
+    duration: Commons.Style.duration(840)
     easing.type: Easing.OutCubic
     onFinished: {
       if (root.incomingBackground) {
@@ -468,7 +467,7 @@ Item {
       exclusionMode: ExclusionMode.Ignore
 
       // Release decoded still texture (~8 MB) whenever live PixelField is active.
-      BackgroundMedia {
+      Ui.BackgroundMedia {
         id: base
         anchors.fill: parent
         path: panel.pixelFieldActive ? "" : root.displayedBackground

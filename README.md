@@ -19,7 +19,7 @@ palette   = "True-black OLED (#000000) + vivid TokyoLED neon accents (#7aa2f7, #
 wallpaper = "Live OMX-LockScreen-LFS HeroPixelField + etched OMARCHY wordmark (plus clean mode)"
 diet      = "0 video daemons, ~123 KB Canvas VRAM, 0.4%–0.6% CPU idle, 0% CPU when fullscreen/locked"
 icons     = "Supports stock Original app icons (no theme overlay) or any Omarchy icon set"
-compat    = "Dual root layout: works as an Omarchy Theme, Shell Plugin, or one-shot ./install.sh"
+compat    = "Omarchy 4.5 / 4.6+ dual root layout: works as Theme, Shell Plugin, or ./install.sh"
 ```
 
 ---
@@ -54,42 +54,34 @@ Pure `#000000` OLED surfaces paired with high-contrast `#b8c2e8` / `#dce4ff` tex
 
 ---
 
-## Detailed Memory, CPU & GPU Saving Architecture
+## How It Works
 
-Traditional animated desktop wallpapers in Omarchy play `.mp4` loops through `owed` + `owe-render` (FFmpeg/mpv video decoding + GPU ring buffers). On this system, `owed.service` with a looping `.mp4` wallpaper measured **`846.3 MB`** memory (`peak: 914.8 MB`, `owe-render` RSS **`289 MB`**) and **`~3.4%` CPU**.
+### 1. Pixel Field Engine (`PixelFieldModel.js` & `DesktopPixelField.qml`)
+Ported directly from [OMX-LockScreen-LFS](https://github.com/linuxfruitsaladai/OMX-LockScreen-LFS) and `omarchy.org`'s `HeroPixelField` + `wordmark-bitmap`:
+- **Noise & Bayer Dithering**: Generates a wraparound `128×128` smoothed value-noise grid (`VALUE_SEED = 10407530`, 2 passes of `3×3` box blur) and a `4096`-entry hash noise array (`HASH_SEED = 663316`), sampling two counter-drifting octaves modulated by a radial vignette and quantized against `0.78 * bayer8x8 + 0.22 * hashNoise`.
+- **Dual Orbs & `15×15` Pixel Ripples**: Two out-of-phase Lissajous ambient orbs (`H1`, `H2`) illuminate nearby background cells and wordmark pixels, and periodically (or on desktop click-and-release) spawn expanding `15×15` pixel ring ripples (`RIPPLE_RING`).
+- **Wordmark Etch Renderer (`wordmarkCanvas`)**: Renders the `81×19` 5-tone `OMARCHY` wordmark (`laseretch`, `beams`, `decrypt`, `middleout`, and `sweep`), diagonal shimmer sweeps, and click-to-etch mode cycling.
 
-**OMX-Base-theme** eliminates the video daemon completely while delivering a crisp, interactive animated wallpaper inside the already-running `omarchy-shell` process:
+### 2. Memory, CPU & GPU Optimizations
+Traditional animated wallpapers in Omarchy play `.mp4` loops through `owed` + `owe-render` (FFmpeg/mpv decoding + GPU ring buffers). On this system, `owed.service` with a video loop measured **`846.3 MB`** memory (`peak: 914.8 MB`, `owe-render` RSS **`289 MB`**) and **`~3.4%` CPU**. **OMX-Base-theme** eliminates the video daemon completely inside the single existing `omarchy-shell` process:
 
-### 1. Zero Video Daemon (`owed` / `owe-render` Bypass)
-- `backgrounds/` ships two tiny static PNG fallbacks (`1-omx-base-pixelfield.png` at **6.2 KB** and `2-omx-base-clean.png` at **3.5 KB**) and **no `.mp4` loops or intros**.
-- Because the active background is a `.png`, `owed` hands rendering to the shell (`"engine": "shell"`), `owe-render` exits completely, and `owed` drops to **`4.0 MB` RSS** (down from **`846.3 MB`**).
+- **Zero Video Daemon (`owed` / `owe-render` Bypass)**: `backgrounds/` ships two static PNG fallbacks (`1-omx-base-pixelfield.png` at **6.2 KB**, `2-omx-base-clean.png` at **3.5 KB**) and zero `.mp4` files. `owed` stays at `"engine": "shell"`, `owe-render` exits, and `owed` drops to **`4.0 MB` RSS**.
+- **Zero Fullscreen Still Texture Cache (`~8 MB` Saved per Display)**: When `Background.qml` detects `1-omx-base-pixelfield.png` or `2-omx-base-clean.png`, it sets `BackgroundMedia.path = ""` so Qt does not decode or retain a `1920×1080` (`~8 MB`) or `4K` (`~33 MB`) `QImage` / `QQuickPixmapCache` texture behind `DesktopPixelField`.
+- **Tiny Scaled Canvas Surfaces (`~123 KB` Total VRAM)**:
+  - `fieldCanvas` (`1px`-per-cell) paints only `gridCols × gridRows` (`~175 × 98` px ≈ **`68 KB`** RGBA) scaled on the GPU via `Scale` (`smooth: false, antialiasing: false`).
+  - `wordmarkCanvas` (`3×`-cell) renders strictly `243 × 57` px (`≈ 55 KB` RGBA instead of `896 × 210 ≈ 750 KB`), staying unallocated (`1×1`) in clean mode (`2-omx-base-clean.png`).
+- **Low-Overhead `Timer` & Sparse Traversal**: Uses a `Timer` (`66 ms` / `15 FPS` idle, `33 ms` / `~30 FPS` during etch or ripples) instead of 60–144 Hz `FrameAnimation` vsync wakeups; precomputes typed arrays (`Float32Array`/`Uint8Array`/`SIN_LUT`) once in `rebuildGrid()`; skips ~60% dead-center black pixels via sparse `vigIdx`; bounds orb/ripple loops to `~24×24` / `15×15` boxes; merges runs with horizontal `ctx.fillRect` batching; and skips `wordmarkCanvas` repaints when settled.
+- **Automatic `0%` CPU / GPU Sleep**: Pauses completely (`active = false`) whenever `sessionLocked`, `activeWorkspace.hasFullscreen`, `dpmsStatus === false`, `suspended`, or `Commons.Style.reduceMotion` is active.
 
-### 2. Zero Fullscreen Still Texture Cache (`~8 MB` Saved per Display)
-- When `Background.qml` (`clonedFrom: "omarchy.background"`) detects `1-omx-base-pixelfield.png` or `2-omx-base-clean.png`, it sets `BackgroundMedia.path = ""`.
-- Qt never decodes or retains a full `1920×1080` (`~8 MB`) or `4K` (`~33 MB`) `QImage` / `QQuickPixmapCache` texture behind the live `DesktopPixelField`.
-
-### 3. Tiny Scaled Canvas Surfaces (`~123 KB` Total VRAM)
-- **`fieldCanvas` (`1px`-per-cell)**: Instead of rasterizing a `1920×1080` (`~8 MB`) or `4K` (`~33 MB`) Canvas surface, `DesktopPixelField.qml` paints only `gridCols × gridRows` (`~175 × 98` pixels ≈ **`68 KB`** RGBA) and upscales on the GPU via `Scale` with `smooth: false, antialiasing: false`.
-- **`wordmarkCanvas` (`3×`-cell)**: Sized strictly to `243 × 57` pixels (`≈ 55 KB` RGBA instead of `896 × 210 ≈ 750 KB`), keeping crisp `1/3`-cell `laseretch`, `beams`, `decrypt`, `middleout`, and `sweep` strokes. In clean mode (`2-omx-base-clean.png`), `wordmarkCanvas` stays unallocated (`1×1`).
-
-### 4. Low-Overhead Frame Pacing & Sparse Traversal
-- **`Timer` instead of `FrameAnimation`**: Avoids waking Qt's scenegraph on every 60–144 Hz vsync; ticks at **`66 ms` (`15 FPS`)** during calm ambient drift and steps up to **`33 ms` (`~30 FPS`)** only during intro, etch, or click ripples.
-- **Precomputed Typed Arrays & LUTs**: `128×128` smoothed value noise, `4096`-entry hash noise, `8×8` Bayer thresholds, radial vignette weights, and a `256`-entry `SIN_LUT` are precomputed once in `rebuildGrid()`.
-- **Sparse Vignette + Bounding-Box Passes**: Pass 1 iterates only over outer-vignette cells (`cf > 0.0012`, skipping the ~60% pure-black center); Pass 2 visits only the `~24×24` bounding box around each orb (using squared-distance falloff with zero `Math.sqrt`); Pass 3 visits only active `15×15` ripple rings; Pass 4 merges same-color runs via horizontal run-length `ctx.fillRect`.
-- **Smart Wordmark Skip**: `wordmarkCanvas` repaints only during active etch, diagonal shimmer sweeps, or ripples — `0%` CPU while settled.
-
-### 5. Automatic `0%` CPU / GPU Sleep
-`DesktopPixelField` sets `active = false` (stopping its `Timer` completely) whenever any of the following hold:
-- Screen is locked (`root.shell.sessionLocked`)
-- A fullscreen window covers that monitor's workspace (`activeWorkspace.hasFullscreen`)
-- Monitor DPMS is off (`dpmsStatus === false`)
-- Background layer is suspended (`root.suspended`) or `Style.reduceMotion` is enabled
-
-### Observed Resource Summary
 | Setup | `owed.service` / `owe-render` | `quickshell` RSS | Steady-State CPU |
 | --- | --- | --- | --- |
 | Stock video loop (`1-synth-scape.mp4`) | `846.3 MB` (`owe-render`: `289 MB`) | `322.8 MB` | `~3.4%` (`owe-render`) |
 | **OMX-Base-theme (`1-omx-base-pixelfield.png`)** | **`4.0 MB`** (`owe-render` stopped) | **`295.8 MB`** | **`~0.4%–0.6%` total (`6%–10%` of 1 core)** |
+
+### 3. Theme + Plugin Dual Architecture (`clonedFrom: "omarchy.background"`)
+Because Omarchy splits themes (`omarchy theme install`, reading root `colors.toml` + `backgrounds/`) and shell plugins (`omarchy plugin add`, reading root `manifest.json` + QML entry points), **OMX-Base-theme** places both cleanly at the repository root.
+- Runs unprivileged inside `omarchy-shell` with Qt 6.12 qualified imports (`import qs.Commons as Commons`, `import qs.Ui as Ui`) and capability-scoped `root.shell` (`PluginShellApi`).
+- Never edits `/usr/share/omarchy/`, starts no second Quickshell process, and falls back seamlessly to `Ui.BackgroundMedia` for all other Omarchy themes and wallpapers.
 
 ---
 
@@ -110,51 +102,53 @@ Traditional animated desktop wallpapers in Omarchy play `.mp4` loops through `ow
 
 ---
 
-## Theme vs. Plugin: Repository Layout
-
-Because Omarchy splits themes (`omarchy theme install`, expecting root `colors.toml` + `backgrounds/`) and shell plugins (`omarchy plugin add`, expecting root `manifest.json` + QML entry points), **OMX-Base-theme** ships both at the repository root:
-- Installing **only as a theme** gives you the TokyoLED OLED colors and crisp static PixelField PNGs (`0%` animation overhead).
-- Installing **both** (via `./install.sh` or `omarchy plugin add` + `install.sh`) also activates `linuxfruitsaladai.omx-base-bg` (`clonedFrom: "omarchy.background"`) for the live animated `OMX-LockScreen-LFS` wallpaper, while preserving normal `BackgroundMedia` image rendering for all other themes.
+## File Overview
 
 | File | Purpose |
 | --- | --- |
-| `colors.toml` | True-black OLED + TokyoLED color palette (generates terminal, Hyprland, btop, Neovim, VS Code, & shell colors) |
-| `backgrounds/1-omx-base-pixelfield.png` | `1920×1080` static fallback/trigger for live PixelField **with** `OMARCHY` wordmark |
-| `backgrounds/2-omx-base-clean.png` | `1920×1080` static fallback/trigger for live PixelField **without** wordmark |
-| `manifest.json` | Omarchy plugin manifest (`linuxfruitsaladai.omx-base-bg`, `clonedFrom: omarchy.background`) |
-| `Background.qml` | Cloned `omarchy.background` service switching cleanly between `DesktopPixelField` and `BackgroundMedia` |
+| `manifest.json` | Omarchy plugin manifest (`linuxfruitsaladai.omx-base-bg`, `clonedFrom: omarchy.background`, MIT) |
+| `Background.qml` | Cloned `omarchy.background` service switching cleanly between `DesktopPixelField` and `Ui.BackgroundMedia` |
 | `DesktopPixelField.qml` | Dual-canvas (`fieldCanvas` + `wordmarkCanvas`) renderer, orbs, ripples, etch modes, & auto-pause |
 | `PixelFieldModel.js` | Noise generators, `8×8` Bayer matrix, `81×19` wordmark bitmap, `15×15` ripple ring, & 23 palettes |
-| `install.sh` / `uninstall.sh` | One-command installer and clean uninstaller restoring `omarchy.background` |
+| `colors.toml` | True-black OLED + TokyoLED color palette (drives terminal, Hyprland, btop, Neovim, VS Code, & shell themes) |
+| `backgrounds/1-omx-base-pixelfield.png` | `1920×1080` static fallback/trigger for live PixelField **with** `OMARCHY` wordmark |
+| `backgrounds/2-omx-base-clean.png` | `1920×1080` static fallback/trigger for live PixelField **without** wordmark |
+| `preview.png`, `assets/` | `omarchy agent look theme` preview, pixel-art banner, and animated demo GIFs |
+| `install.sh`, `uninstall.sh` | Staging-validated immutable installer and non-destructive, backed-up uninstaller |
 
 ---
 
 ## Installation & Usage
 
-### Recommended: Full Install (Theme + Animated PixelField Plugin)
+### Option 1: Install via Omarchy Plugin CLI (Recommended)
+1. Disable the built-in `omarchy.background` provider and add the plugin:
+   ```bash
+   omarchy plugin disable omarchy.background
+   omarchy plugin add https://github.com/linuxfruitsaladai/OMX-Base-theme.git --enable
+   ```
+2. Stage and apply the `omx-base` theme files + immutable permissions (`0444`):
+   ```bash
+   ~/.config/omarchy/plugins/linuxfruitsaladai.omx-base-bg/install.sh
+   ```
+
+### Option 2: Theme-Only Install (Static PixelField Wallpapers, No Plugin)
+```bash
+omarchy theme install https://github.com/linuxfruitsaladai/OMX-Base-theme.git
+```
+
+### Option 3: Local Clone Install
 ```bash
 git clone https://github.com/linuxfruitsaladai/OMX-Base-theme.git
 cd OMX-Base-theme
 ./install.sh
 ```
 
-### Alternative: Install via Omarchy Plugin CLI
+### Commands & Interactions
 ```bash
-omarchy plugin add https://github.com/linuxfruitsaladai/OMX-Base-theme.git --enable
-~/.config/omarchy/plugins/linuxfruitsaladai.omx-base-bg/install.sh
-```
-
-### Theme-Only Install (Static PixelField Wallpapers, No Plugin)
-```bash
-omarchy theme install https://github.com/linuxfruitsaladai/OMX-Base-theme.git
-```
-
-### Tips & Commands
-```bash
-# Toggle between OMARCHY wordmark and clean PixelField mode:
+# Toggle between OMARCHY wordmark and clean PixelField mode
 omarchy theme bg next
 
-# Use stock app icons with no theme tint/overlay:
+# Use stock app icons with no theme tint/overlay
 omarchy icons set Original
 
 # Single-click empty desktop: spawn a 15x15 pixel ripple
@@ -164,7 +158,7 @@ omarchy icons set Original
 
 ### Customizing (Immutable Base Theme — Add as New Theme)
 Bundled theme files in `~/.config/omarchy/themes/omx-base/` (`colors.toml`, `backgrounds/1-omx-base-pixelfield.png`, `backgrounds/2-omx-base-clean.png`, `preview.png`) are installed read-only (`0444`) so `omx-base` stays immutable and updates remain predictable:
-- **Never edit `omx-base` in place.** Instead, copy it as a new independent theme:
+- **Never edit `omx-base` in place.** Copy it as a new independent theme instead:
   ```bash
   cp -r ~/.config/omarchy/themes/omx-base ~/.config/omarchy/themes/my-tokyoled
   chmod -R u+w ~/.config/omarchy/themes/my-tokyoled
@@ -183,19 +177,25 @@ If cloned manually:
 ```bash
 git pull && ./install.sh
 ```
-`install.sh` validates the plugin in a temporary staging directory before touching `~/.config/omarchy/`, updates only the bundled files as read-only (`0444`/`0555`), preserves any user-added files, and backs up any locally modified bundled files to `~/.local/state/omarchy/backups/omx-base-<timestamp>/`.
+`install.sh` stages and runs `omarchy plugin validate` in a temporary directory before modifying `~/.config/omarchy/`, updates only bundled files as read-only (`0444` / `0555`), preserves any user-added files, and backs up locally modified bundled files to `~/.local/state/omarchy/backups/omx-base-<timestamp>/`.
 
-### Removal
-Prompts for confirmation (or pass `--yes` for non-interactive runs), backs up any locally modified bundled files to `~/.local/state/omarchy/backups/omx-base-uninstall-<timestamp>/`, removes **only** bundled files (preserving any user-added files in `~/.config/omarchy/themes/omx-base` or `~/.config/omarchy/plugins/linuxfruitsaladai.omx-base-bg`), and restores Omarchy's built-in `omarchy.background` plugin:
+### Safe Removal
+Prompts for confirmation (or pass `--yes` for non-interactive runs), backs up any locally modified bundled files against `~/.local/state/omarchy/omx-base-installed.sha256` to `~/.local/state/omarchy/backups/omx-base-uninstall-<timestamp>/`, removes **only** bundled files (preserving any user-added files in `~/.config/omarchy/themes/omx-base` or `~/.config/omarchy/plugins/linuxfruitsaladai.omx-base-bg`), and restores `omarchy.background`:
 ```bash
 ./uninstall.sh
 # Non-interactive:
 ./uninstall.sh --yes
+```
+If you added it via `omarchy plugin add`, you can also remove the plugin checkout directly:
+```bash
+omarchy plugin remove linuxfruitsaladai.omx-base-bg
+omarchy plugin enable omarchy.background
+omarchy restart shell
 ```
 
 ---
 
 ## Dependencies & License
 
-- **Required**: Omarchy (`omarchy-shell` / `quickshell`, `jq`, `Hyprland`).
+- **Required**: Omarchy 4.5 / 4.6+ Quattro shell (`omarchy-shell` / `quickshell`), `Hyprland`, `jq`, and `imagemagick` (`magick identify` for still wallpaper dimension probing, matching stock `omarchy.background`).
 - **License**: [MIT](LICENSE)
