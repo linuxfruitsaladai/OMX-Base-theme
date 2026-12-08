@@ -10,6 +10,7 @@ LEDGER_FILE="$STATE_DIR/omx-base-installed.sha256"
 BACKUP_DIR="$STATE_DIR/backups/omx-base-uninstall-$(date +%Y%m%d-%H%M%S)"
 ASSUME_YES=0
 BACKUP_USED=0
+REMOVE_FAILED=0
 
 while (( $# > 0 )); do
   case "$1" in
@@ -125,11 +126,35 @@ for rel in "${THEME_FILES[@]}"; do
   remove_bundled_file "$THEME_DEST/$rel" "theme/$rel"
 done
 
+has_dirty_git_checkout() {
+  local repo="$1" status_out
+  if ! status_out="$(git -C "$repo" status --porcelain --untracked-files=all 2>/dev/null)"; then
+    return 0
+  fi
+  [[ -n "$status_out" ]]
+}
+
 if [[ -d "$PLUGIN_DEST/.git" ]]; then
   if (( SHELL_RUNNING )); then
-    omarchy plugin remove "$PLUGIN_ID" --yes >/dev/null 2>&1 || rm -rf "$PLUGIN_DEST"
+    if has_dirty_git_checkout "$PLUGIN_DEST"; then
+      if mkdir -p "$BACKUP_DIR" && cp -a "$PLUGIN_DEST" "$BACKUP_DIR/plugin"; then
+        BACKUP_USED=1
+      else
+        echo "Warning: failed to back up modified checkout at $PLUGIN_DEST; preserving checkout." >&2
+        REMOVE_FAILED=1
+      fi
+    fi
+    if (( ! REMOVE_FAILED )) && ! omarchy plugin remove "$PLUGIN_ID" --yes >/dev/null 2>&1; then
+      echo "Warning: omarchy plugin remove failed for $PLUGIN_ID; preserved checkout at $PLUGIN_DEST." >&2
+      REMOVE_FAILED=1
+    fi
   else
-    rm -rf "$PLUGIN_DEST"
+    if mkdir -p "$BACKUP_DIR" && mv "$PLUGIN_DEST" "$BACKUP_DIR/plugin"; then
+      BACKUP_USED=1
+    else
+      echo "Warning: failed to move checkout at $PLUGIN_DEST to backup; preserving checkout." >&2
+      REMOVE_FAILED=1
+    fi
   fi
 else
   for rel in "${PLUGIN_FILES[@]}"; do
@@ -152,11 +177,15 @@ if (( SHELL_RUNNING )); then
 fi
 
 if (( BACKUP_USED )); then
-  echo "Backed up locally modified files to $BACKUP_DIR"
+  echo "Backed up locally modified files or git checkout to $BACKUP_DIR"
 fi
 if [[ -d "$THEME_DEST" || -d "$PLUGIN_DEST" ]]; then
-  echo "Preserved user-added files in remaining directory(ies):"
+  echo "Preserved remaining directory(ies):"
   [[ -d "$THEME_DEST" ]] && echo "  - $THEME_DEST"
   [[ -d "$PLUGIN_DEST" ]] && echo "  - $PLUGIN_DEST"
+fi
+if (( REMOVE_FAILED )); then
+  echo "Uninstall completed with warnings; review preserved checkout above." >&2
+  exit 1
 fi
 echo "Removed bundled $PLUGIN_ID and $THEME_SLUG files, restored omarchy.background"
