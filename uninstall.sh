@@ -126,26 +126,16 @@ for rel in "${THEME_FILES[@]}"; do
   remove_bundled_file "$THEME_DEST/$rel" "theme/$rel"
 done
 
-has_dirty_git_checkout() {
-  local repo="$1" status_out
-  if ! status_out="$(git -C "$repo" status --porcelain --untracked-files=all 2>/dev/null)"; then
-    return 0
-  fi
-  [[ -n "$status_out" ]]
-}
-
 if [[ -d "$PLUGIN_DEST/.git" ]]; then
   if (( SHELL_RUNNING )); then
-    if has_dirty_git_checkout "$PLUGIN_DEST"; then
-      if mkdir -p "$BACKUP_DIR" && cp -a "$PLUGIN_DEST" "$BACKUP_DIR/plugin"; then
-        BACKUP_USED=1
-      else
-        echo "Warning: failed to back up modified checkout at $PLUGIN_DEST; preserving checkout." >&2
+    if mkdir -p "$BACKUP_DIR" && cp -a "$PLUGIN_DEST" "$BACKUP_DIR/plugin"; then
+      BACKUP_USED=1
+      if ! omarchy plugin remove "$PLUGIN_ID" --yes >/dev/null 2>&1; then
+        echo "Warning: omarchy plugin remove failed for $PLUGIN_ID; preserved checkout at $PLUGIN_DEST." >&2
         REMOVE_FAILED=1
       fi
-    fi
-    if (( ! REMOVE_FAILED )) && ! omarchy plugin remove "$PLUGIN_ID" --yes >/dev/null 2>&1; then
-      echo "Warning: omarchy plugin remove failed for $PLUGIN_ID; preserved checkout at $PLUGIN_DEST." >&2
+    else
+      echo "Warning: failed to back up git checkout at $PLUGIN_DEST; preserving checkout." >&2
       REMOVE_FAILED=1
     fi
   else
