@@ -7,19 +7,40 @@ import "PixelFieldModel.js" as Model
 // Ultra-low-RAM & low-CPU desktop PixelField ported from OMX-LockScreen-LFS.
 // - 1px-per-cell background Canvas (~68 KB VRAM) using horizontal run-length fillRect
 // - 3x-cell wordmark Canvas (~55 KB VRAM) repainted only during etch/shimmer/ripple
-// - Sparse vignette traversal + bounding-box orb/ripple passes + auto-pause
+// - Supports 5-100 color sets and live custom pixel wordmark text
 Item {
   id: root
 
   property bool active: true
   property bool showWordmark: true
+  property string wordmarkText: "OMARCHY"
+  property real minCellSize: 4
+  property var overridePaletteSpec: null
+  property string overrideEtchMode: ""
+
+  readonly property string normalizedWordmarkText: Model.safeWordmarkText(wordmarkText)
+
+  readonly property var valueNoise: Model.buildValueNoise(Model.VALUE_SEED)
+  readonly property var hashNoise: Model.buildHashNoise(Model.HASH_SEED)
+  readonly property var sinLut: Model.buildSinLut()
+  readonly property var rippleBitmap: Model.buildRippleBitmap()
+
+  property var wordmarkData: Model.buildWordmarkData(normalizedWordmarkText, hashNoise)
+  readonly property int wmCols: wordmarkData ? wordmarkData.width : Model.WORDMARK_WIDTH
+  readonly property int wmRows: wordmarkData ? wordmarkData.height : Model.WORDMARK_HEIGHT
+  readonly property var wordmarkMask: wordmarkData ? wordmarkData.mask : Model.buildWordmarkMask()
+  readonly property var wordmarkPixels: wordmarkData ? wordmarkData.pixels : Model.buildWordmarkPixels(hashNoise)
 
   readonly property real computedWordmarkWidth: Math.max(
     1,
     Math.min(Model.WORDMARK_WIDTH_RATIO * (width - Model.WORDMARK_WIDTH_MARGIN), Model.WORDMARK_MAX_WIDTH)
   )
-  readonly property real computedCellSize: Math.max(4, computedWordmarkWidth / Model.WORDMARK_WIDTH)
-  readonly property real computedWordmarkHeight: computedCellSize * Model.WORDMARK_HEIGHT
+  readonly property real computedCellSize: Math.max(
+    minCellSize,
+    Math.min(18, computedWordmarkWidth / Math.max(1, wmCols))
+  )
+  readonly property real computedWordmarkActualWidth: computedCellSize * wmCols
+  readonly property real computedWordmarkHeight: computedCellSize * wmRows
 
   readonly property string stateHome: Quickshell.env("HOME") + "/.local/state"
   property string themeName: ""
@@ -28,15 +49,9 @@ Item {
     Commons.Color.background,
     Commons.Color.accent,
     Commons.Color.foreground,
-    Commons.Color.urgent
+    Commons.Color.urgent,
+    overridePaletteSpec
   )
-
-  readonly property var valueNoise: Model.buildValueNoise(Model.VALUE_SEED)
-  readonly property var hashNoise: Model.buildHashNoise(Model.HASH_SEED)
-  readonly property var sinLut: Model.buildSinLut()
-  readonly property var rippleBitmap: Model.buildRippleBitmap()
-  readonly property var wordmarkMask: Model.buildWordmarkMask()
-  readonly property var wordmarkPixels: Model.buildWordmarkPixels(hashNoise)
 
   property real cellSize: 10
   property real wordmarkX: 0
@@ -50,6 +65,7 @@ Item {
 
   property var cellFade: null
   property var cellThreshold: null
+  property var cellHashVal: null
   property var cellSparklePhase: null
   property var cellWmMask: null
   property var cellIntroDelay: null
@@ -128,10 +144,15 @@ Item {
     onLoadFailed: root.themeName = ""
   }
 
-  function triggerEtch() {
+  function triggerEtch(forcedMode) {
     var modes = Model.ETCH_MODES
-    etchModeIndex = (etchModeIndex + 1) % modes.length
-    etchMode = modes[etchModeIndex]
+    if (forcedMode && modes.indexOf(forcedMode) !== -1) {
+      etchModeIndex = modes.indexOf(forcedMode)
+      etchMode = forcedMode
+    } else {
+      etchModeIndex = (etchModeIndex + 1) % modes.length
+      etchMode = modes[etchModeIndex]
+    }
     var now = Date.now()
     etchStartMs = now
     lastAutoEtchMs = now
@@ -167,13 +188,29 @@ Item {
       Commons.Color.background,
       Commons.Color.accent,
       Commons.Color.foreground,
-      Commons.Color.urgent
+      Commons.Color.urgent,
+      root.overridePaletteSpec
     )
     root.hasPaintedWordmarkOnce = false
     if (root.cellFade) requestRender(Commons.Style.reduceMotion ? 0 : (Date.now() - startTimeMs))
   }
 
   onThemeNameChanged: refreshPalette()
+  onOverridePaletteSpecChanged: refreshPalette()
+  onOverrideEtchModeChanged: {
+    if (overrideEtchMode && Model.ETCH_MODES.indexOf(overrideEtchMode) !== -1) {
+      triggerEtch(overrideEtchMode)
+    }
+  }
+  onNormalizedWordmarkTextChanged: {
+    wordmarkData = Model.buildWordmarkData(normalizedWordmarkText, hashNoise)
+    rebuildGrid()
+    if (showWordmark && wordmarkCanvas.available) {
+      hasPaintedWordmarkOnce = false
+      wordmarkCanvas.requestPaint()
+    }
+  }
+
   Connections {
     target: Commons.Color
     function onBackgroundChanged() { root.refreshPalette() }
@@ -185,9 +222,12 @@ Item {
   function rebuildGrid() {
     if (width < 2 || height < 2) return
 
-    var wmWidth = root.computedWordmarkWidth
     var L = root.computedCellSize
-    var wmHeight = L * Model.WORDMARK_HEIGHT
+    if (!isFinite(L) || L <= 0) return
+    var wmColsNow = Math.max(1, root.wmCols || Model.WORDMARK_WIDTH)
+    var wmRowsNow = Math.max(1, root.wmRows || Model.WORDMARK_HEIGHT)
+    var wmWidth = L * wmColsNow
+    var wmHeight = L * wmRowsNow
     var fx = (width - wmWidth) / 2
     var fy = (height - wmHeight) / 2
 
@@ -196,6 +236,7 @@ Item {
     var cols = Math.max(1, Math.ceil((width - fx) / L) - z + 1)
     var rows = Math.max(1, Math.ceil((height - fy) / L) - b + 1)
     var total = cols * rows
+    if (!isFinite(total) || total < 1 || total > 2000000) return
 
     root.cellSize = L
     root.wordmarkX = fx
@@ -209,6 +250,7 @@ Item {
 
     var fade = new Float32Array(total)
     var thresh = new Float32Array(total)
+    var hashVals = new Float32Array(total)
     var sparklePhase = new Uint8Array(total)
     var wmCellMask = new Uint8Array(total)
     var introDelay = new Float32Array(total)
@@ -250,7 +292,7 @@ Item {
       var ny = (cy / height) * 2 - 1
       var bayerRow = (gridR & 7) << 3
       var hashRow = (gridR & 63) << 6
-      var isWmRow = showWm && gridR >= 0 && gridR < Model.WORDMARK_HEIGHT
+      var isWmRow = showWm && gridR >= 0 && gridR < wmRowsNow
 
       for (var colIdx = 0; colIdx < cols; colIdx++) {
         var gridC = z + colIdx
@@ -264,10 +306,12 @@ Item {
         fade[idx] = cf
 
         var hIdx = hashRow + (gridC & 63)
-        thresh[idx] = 0.78 * ((bayer[bayerRow + (gridC & 7)] + 0.5) / 64) + 0.22 * hNoise[hIdx]
+        var hv = hNoise[hIdx]
+        hashVals[idx] = hv
+        thresh[idx] = 0.78 * ((bayer[bayerRow + (gridC & 7)] + 0.5) / 64) + 0.22 * hv
         sparklePhase[idx] = Math.floor(hNoise[(gridR * 37 + gridC * 11) & 4095] * Model.SIN_LUT_SIZE) & (Model.SIN_LUT_SIZE - 1)
 
-        if (isWmRow && gridC >= 0 && gridC < Model.WORDMARK_WIDTH && wmMask[gridR * Model.WORDMARK_WIDTH + gridC] === 1) {
+        if (isWmRow && gridC >= 0 && gridC < wmColsNow && wmMask[gridR * wmColsNow + gridC] === 1) {
           wmCellMask[idx] = 1
           introDelay[idx] = 0
         } else {
@@ -275,7 +319,7 @@ Item {
           var cdx = cx - halfW
           var cdy = cy - halfH
           var distNorm = Math.sqrt(cdx * cdx + cdy * cdy) / maxDiag
-          introDelay[idx] = distNorm * 0.6 + hNoise[hIdx] * 0.35
+          introDelay[idx] = distNorm * 0.6 + hv * 0.35
           if (cf > 0.0012) {
             vIdxList.push(idx)
             vRowList.push(rowIdx)
@@ -297,6 +341,7 @@ Item {
 
     root.cellFade = fade
     root.cellThreshold = thresh
+    root.cellHashVal = hashVals
     root.cellSparklePhase = sparklePhase
     root.cellWmMask = wmCellMask
     root.cellIntroDelay = introDelay
@@ -513,6 +558,11 @@ Item {
       var tSec = root.frameTSec
       var introNorm = root.frameIntroNorm
       var cssTable = root.palette.css
+      var nStops = root.palette.colorCount || 5
+      var errRole = root.palette.errorRole || (nStops + 1)
+      var harm = (root.palette.spec && root.palette.spec.harmony) || "classic"
+      var multiColor = nStops > 5 || harm === "mixture" || harm === "prism"
+      var maxStopIdx = nStops - 1
       var vNoise = root.valueNoise
       var sLut = root.sinLut
       var sLutMask = Model.SIN_LUT_SIZE - 1
@@ -530,6 +580,7 @@ Item {
 
       var fade = root.cellFade
       var thresh = root.cellThreshold
+      var hVals = root.cellHashVal
       var spPhase = root.cellSparklePhase
       var wmMask = root.cellWmMask
       var introD = root.cellIntroDelay
@@ -551,7 +602,6 @@ Item {
       var timePhase = ((tSec * 1.1 / (Math.PI * 2)) * Model.SIN_LUT_SIZE) | 0
       var showIntro = introNorm < 1.0
 
-      // Precompute column & row noise indices once per frame
       var c10 = root.colC10, c20 = root.colC20
       for (var ci = 0; ci < cols; ci++) {
         c10[ci] = Math.round(u1Arr[ci] + offX1) & 127
@@ -572,7 +622,14 @@ Item {
         var nVal = 0.6 * vNoise[r10[rowIdx] + c10[colIdx]] + 0.4 * vNoise[r20[rowIdx] + c20[colIdx]]
         var sparkle = sLut[(timePhase + spPhase[idx]) & sLutMask]
         var h = fade[idx] * (0.3 + 0.52 * nVal * nVal + 0.18 * sparkle)
-        if (h > thresh[idx]) out[idx] = 1
+        if (h > thresh[idx]) {
+          if (!multiColor) {
+            out[idx] = 1
+          } else {
+            var vNorm = Math.min(1, Math.max(0, 0.55 * nVal + 0.45 * hVals[idx]))
+            out[idx] = 1 + Math.round(vNorm * maxStopIdx)
+          }
+        }
       }
 
       // Pass 2: bounding-box light orbs
@@ -597,7 +654,9 @@ Item {
             var lf = 1 - dSq / ors
             var lstr = lf * lf * os
             if (lstr * 0.6 > thresh[pIdx] || out[pIdx] > 0) {
-              var role = lstr > 0.34 ? 3 : (lstr > 0.1 ? 2 : 1)
+              var role = !multiColor
+                ? (lstr > 0.34 ? 3 : (lstr > 0.1 ? 2 : 1))
+                : (1 + Math.round(Math.min(1, 0.2 + lstr * 1.15) * maxStopIdx))
               if (role > out[pIdx]) out[pIdx] = role
             }
           }
@@ -623,7 +682,14 @@ Item {
             var qIdx = rrBase + cc
             if (wmMask[qIdx] === 1 || (showIntro && introNorm < introD[qIdx])) continue
             if (ramp * 1.15 > thresh[qIdx] || out[qIdx] > 0) {
-              var rRole = (rerr && ramp > 0.2) ? 6 : (ramp > 0.34 ? 3 : (ramp > 0.1 ? 2 : 1))
+              var rRole
+              if (rerr && ramp > 0.2) {
+                rRole = errRole
+              } else if (!multiColor) {
+                rRole = ramp > 0.34 ? 3 : (ramp > 0.1 ? 2 : 1)
+              } else {
+                rRole = 1 + Math.round(Math.min(1, 0.25 + ramp * 1.1) * maxStopIdx)
+              }
               if (rRole > out[qIdx]) out[qIdx] = rRole
             }
           }
@@ -643,7 +709,7 @@ Item {
           }
           var runEnd = colCursor + 1
           while (runEnd < cols && out[rowOff + runEnd] === palId) runEnd++
-          var css = cssTable[palId]
+          var css = cssTable[palId] || cssTable[1]
           if (css !== lastFill) {
             ctx.fillStyle = css
             lastFill = css
@@ -657,14 +723,14 @@ Item {
     }
   }
 
-  // 3x-cell wordmark canvas (243x57 px = ~55 KB VRAM) scaled by GPU
+  // 3x-cell wordmark canvas scaled by GPU
   Canvas {
     id: wordmarkCanvas
     visible: root.showWordmark
     x: root.wordmarkX
     y: root.wordmarkY
-    width: root.showWordmark ? Model.WORDMARK_WIDTH * Model.WORDMARK_SUBCELL : 1
-    height: root.showWordmark ? Model.WORDMARK_HEIGHT * Model.WORDMARK_SUBCELL : 1
+    width: root.showWordmark ? Math.max(1, root.wmCols * Model.WORDMARK_SUBCELL) : 1
+    height: root.showWordmark ? Math.max(1, root.wmRows * Model.WORDMARK_SUBCELL) : 1
     smooth: false
     antialiasing: false
     renderTarget: Canvas.Image
@@ -695,6 +761,11 @@ Item {
       var pixels = root.wordmarkPixels
       var count = pixels.length
       var cssTable = root.palette.css
+      var nStops = root.palette.colorCount || 5
+      var errRole = root.palette.errorRole || (nStops + 1)
+      var harm = (root.palette.spec && root.palette.spec.harmony) || "classic"
+      var multiColor = nStops > 5 || harm === "mixture" || harm === "prism"
+      var maxStopIdx = nStops - 1
       var sLut = root.sinLut
       var sLutMask = Model.SIN_LUT_SIZE - 1
 
@@ -710,8 +781,8 @@ Item {
       var etching = !reduce && settleProg < 1
 
       var mode = root.etchMode
-      var wmW = Model.WORDMARK_WIDTH
-      var wmH = Model.WORDMARK_HEIGHT
+      var wmW = Math.max(1, root.wmCols)
+      var wmH = Math.max(1, root.wmRows)
       var fx = root.wordmarkX
       var fy = root.wordmarkY
 
@@ -786,12 +857,21 @@ Item {
           if (sLut[twIdx] > 0.965) boost = 0.16
         }
 
-        var finalRole = errHit && boost > 0.22
-          ? 6
-          : (boost > 0.45 ? 5 : (boost > 0.12 ? 4 : pt.role))
+        var finalRole
+        if (errHit && boost > 0.22) {
+          finalRole = errRole
+        } else if (!multiColor) {
+          finalRole = boost > 0.45 ? 5 : (boost > 0.12 ? 4 : pt.role)
+        } else {
+          var baseU = Math.min(1, Math.max(0, pt.colNorm * 0.62 + pt.rowNorm * 0.38))
+          var boostedU = (harm === "mixture" || harm === "prism")
+            ? ((baseU + boost * 0.32) % 1.0)
+            : Math.min(1, baseU + boost * 0.45)
+          finalRole = 1 + Math.round(boostedU * maxStopIdx)
+        }
 
         if (!etching) {
-          var baseCss = cssTable[finalRole]
+          var baseCss = cssTable[finalRole] || cssTable[1]
           if (baseCss !== lastFill) {
             ctx.fillStyle = baseCss
             lastFill = baseCss
@@ -825,16 +905,19 @@ Item {
         }
 
         if (localT >= 1.0 && settleProg >= 0) {
-          var sRole = (localT < 1.35 && settleProg < 0.7) ? 5 : finalRole
-          var sCss = cssTable[sRole]
+          var sRole = (localT < 1.35 && settleProg < 0.7) ? nStops : finalRole
+          var sCss = cssTable[sRole] || cssTable[1]
           if (sCss !== lastFill) { ctx.fillStyle = sCss; lastFill = sCss }
           ctx.fillRect(x0, y0, S, S)
           continue
         }
 
         var headPhase = Math.max(0, Math.min(1, localT))
-        var headRole = headPhase > 0.65 ? 5 : (headPhase > 0.3 ? 4 : 3)
-        var hCss = cssTable[headRole]
+        var headU = headPhase > 0.65 ? 1.0 : (headPhase > 0.3 ? 0.75 : 0.5)
+        var headRole = !multiColor
+          ? (headPhase > 0.65 ? 5 : (headPhase > 0.3 ? 4 : 3))
+          : (1 + Math.round(headU * maxStopIdx))
+        var hCss = cssTable[headRole] || cssTable[1]
         if (hCss !== lastFill) { ctx.fillStyle = hCss; lastFill = hCss }
 
         var glyphPick = Math.floor((pt.hash * 17 + etchProg * 23) * 10) % 5

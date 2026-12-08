@@ -7,6 +7,7 @@ import QtQuick.Effects
 import QtQuick.Shapes
 import qs.Commons as Commons
 import qs.Ui as Ui
+import "PixelFieldModel.js" as Model
 
 Item {
   id: root
@@ -14,10 +15,16 @@ Item {
   property var shell: null
   property bool suspended: false
   readonly property string home: Quickshell.env("HOME")
+  readonly property string configHome: home + "/.config/omarchy"
   readonly property string stateHome: home + "/.local/state"
   readonly property string currentBackgroundLink: stateHome + "/omarchy/current/background"
   readonly property string currentThemeBackgrounds: stateHome + "/omarchy/current/theme/backgrounds"
+  readonly property string currentThemeNamePath: stateHome + "/omarchy/current/theme.name"
+  readonly property string pluginStateDir: stateHome + "/omarchy/omx-base"
+  readonly property string stateJsonPath: pluginStateDir + "/state.json"
+  readonly property string variantsJsonPath: pluginStateDir + "/variants.json"
 
+  property string currentThemeName: "omx-base"
   property string currentBackground: ""
   property string displayedBackground: ""
   property string incomingBackground: ""
@@ -36,8 +43,49 @@ Item {
   property string pendingShellRaw: ""
   property real revealProgress: 1
 
+  // Studio / palette extension state
+  property var liveOverrideSpec: null
+  property string liveOverrideForPath: ""
+  property string activePresetId: ""
+  property string wordmarkOverride: "" // "", "on", "off"
+  property string wordmarkTextOverride: ""
+  property string preferredEtchMode: ""
+  property var savedVariants: []
+  property var variantByPath: ({})
+  property bool busySavingWallpaper: false
+  property int presetCycleIndex: 0
+
+  signal variantSaved(var entry, bool ok, string errorMessage)
+  signal variantDeleted(string variantId)
+
   readonly property bool sessionLocked: !!(root.shell && root.shell.sessionLocked)
   readonly property bool displaysBlanked: false
+
+  readonly property var activeVariantRecord: variantByPath[displayedBackground] || null
+  readonly property var activeBundledMeta: Model.bundledMetaForPath(displayedBackground)
+  readonly property string activeWordmarkText: {
+    if (wordmarkTextOverride) return Model.safeWordmarkText(wordmarkTextOverride)
+    if (activeVariantRecord && activeVariantRecord.wordmarkText) return Model.safeWordmarkText(activeVariantRecord.wordmarkText)
+    return "OMARCHY"
+  }
+  readonly property var activeOverridePaletteSpec: {
+    if (liveOverrideSpec && (!liveOverrideForPath || liveOverrideForPath === displayedBackground)) {
+      return liveOverrideSpec
+    }
+    if (activeVariantRecord) return activeVariantRecord
+    if (activeBundledMeta) return Model.presetById(activeBundledMeta.presetId)
+    return null
+  }
+  readonly property var activePalette: Model.resolvePalette(
+    currentThemeName,
+    Commons.Color.background,
+    Commons.Color.accent,
+    Commons.Color.foreground,
+    Commons.Color.urgent,
+    activeOverridePaletteSpec
+  )
+  readonly property bool currentPixelFieldActive: isPixelField(displayedBackground)
+  readonly property bool currentPixelFieldClean: isCleanPixelField(displayedBackground)
 
   readonly property bool ready: {
     if (isVideo(displayedBackground)) return true
@@ -48,16 +96,33 @@ Item {
     return true
   }
 
+  function resolvedLocalPath(rel) {
+    var u = String(Qt.resolvedUrl(rel))
+    if (u.indexOf("file://") === 0) return decodeURIComponent(u.slice(7))
+    return u
+  }
+
   function isVideo(path) {
     return Commons.Util.isVideoPath(path)
   }
 
   function isPixelField(path) {
-    return /(?:^|\/)[0-9]*-?omx-base-(?:pixelfield|clean)\.(?:png|jpg|jpeg|webp)$/i.test(String(path || ""))
+    var p = String(path || "")
+    if (!p) return false
+    if (variantByPath[p] !== undefined) return true
+    if (Model.bundledMetaForPath(p) !== null) return true
+    return /(?:^|\/)[0-9]*-?omx-base-(?:[a-z0-9-]+-)?(?:pixelfield|clean)\.(?:png|jpg|jpeg|webp)$/i.test(p)
   }
 
   function isCleanPixelField(path) {
-    return /(?:^|\/)[0-9]*-?omx-base-clean\.(?:png|jpg|jpeg|webp)$/i.test(String(path || ""))
+    if (wordmarkOverride === "off") return true
+    if (wordmarkOverride === "on") return false
+    var p = String(path || "")
+    var rec = variantByPath[p]
+    if (rec && rec.showWordmark !== undefined) return !rec.showWordmark
+    var meta = Model.bundledMetaForPath(p)
+    if (meta) return !meta.showWordmark
+    return /(?:^|\/)[0-9]*-?omx-base-(?:[a-z0-9-]+-)?clean\.(?:png|jpg|jpeg|webp)$/i.test(p)
   }
 
   function imageUrl(path) {
@@ -140,6 +205,13 @@ Item {
     finalPath = String(finalPath || path).trim()
     fromPath = String(fromPath || "").trim()
     if (!path || (!force && finalPath === currentBackground)) return
+    if (liveOverrideForPath && finalPath !== liveOverrideForPath) {
+      liveOverrideSpec = null
+      liveOverrideForPath = ""
+      wordmarkOverride = ""
+      wordmarkTextOverride = ""
+      persistStateJson()
+    }
     if (path !== preparedBackground) preparedBackground = ""
     preparedBackgroundTimer.stop()
     lastTransitionPath = path
@@ -278,6 +350,320 @@ Item {
       Commons.Util.execArgv(["omarchy-shell", "shell", "summon", "omarchy.image-picker", payload])
   }
 
+  function openStudio() {
+    if (!root.shell || !root.shell.summon("linuxfruitsaladai.omx-base-bg", ""))
+      Commons.Util.execArgv(["omarchy-shell", "shell", "summon", "linuxfruitsaladai.omx-base-bg"])
+  }
+
+  // ---- Studio & Variant Persistence ----------------------------------------
+
+  function loadStateJson(raw) {
+    var txt = String(raw || "").trim()
+    if (!txt) return
+    try {
+      var parsed = JSON.parse(txt)
+      if (!parsed || typeof parsed !== "object") return
+      if (parsed.liveOverrideSpec && typeof parsed.liveOverrideSpec === "object") {
+        liveOverrideSpec = Model.buildPaletteObject(parsed.liveOverrideSpec, Commons.Color.urgent).spec
+      } else {
+        liveOverrideSpec = null
+      }
+      liveOverrideForPath = String(parsed.liveOverrideForPath || "")
+      activePresetId = String(parsed.activePresetId || "")
+      var wm = String(parsed.wordmarkOverride || "")
+      wordmarkOverride = (wm === "on" || wm === "off") ? wm : ""
+      var wmt = String(parsed.wordmarkTextOverride || "")
+      wordmarkTextOverride = wmt ? Model.safeWordmarkText(wmt) : ""
+      var em = String(parsed.preferredEtchMode || "")
+      preferredEtchMode = Model.ETCH_MODES.indexOf(em) !== -1 ? em : ""
+    } catch (e) {}
+  }
+
+  function loadVariantsJson(raw) {
+    var txt = String(raw || "").trim()
+    if (!txt) {
+      savedVariants = []
+      variantByPath = ({})
+      return
+    }
+    try {
+      var parsed = JSON.parse(txt)
+      if (!Array.isArray(parsed)) return
+      var cleaned = []
+      var map = ({})
+      for (var i = 0; i < parsed.length && cleaned.length < 120; i++) {
+        var item = parsed[i]
+        if (!item || typeof item !== "object" || !item.path) continue
+        var pal = Model.buildPaletteObject(item, Commons.Color.urgent).spec
+        var entry = {
+          id: String(item.id || item.slug || ("v-" + i)),
+          name: Model.safePlainText(item.name || "Custom Variant", 48),
+          slug: Model.sanitizeVariantSlug(item.slug || item.name || "variant"),
+          path: String(item.path),
+          theme: String(item.theme || currentThemeName || "omx-base"),
+          showWordmark: item.showWordmark !== false,
+          wordmarkText: Model.safeWordmarkText(item.wordmarkText || "OMARCHY"),
+          bg: pal.bg,
+          dim: pal.dim,
+          mid: pal.mid,
+          lit: pal.lit,
+          hover: pal.hover,
+          crest: pal.crest,
+          bgHex: pal.bgHex,
+          accentHex: pal.accentHex,
+          secondaryHex: pal.secondaryHex,
+          harmony: pal.harmony,
+          colorCount: pal.colorCount,
+          stops: pal.stops,
+          createdAt: String(item.createdAt || "")
+        }
+        cleaned.push(entry)
+        map[entry.path] = entry
+      }
+      savedVariants = cleaned
+      variantByPath = map
+    } catch (e) {}
+  }
+
+  function writeJsonAtomic(filePath, payloadObj) {
+    var jsonStr = JSON.stringify(payloadObj, null, 2)
+    Commons.Util.execArgv([
+      "python3", "-c",
+      "import os, sys; p=sys.argv[1]; d=os.path.dirname(p); os.makedirs(d, exist_ok=True); t=p+'.tmp'; open(t,'w').write(sys.argv[2]); os.replace(t,p)",
+      filePath, jsonStr
+    ])
+  }
+
+  function persistStateJson() {
+    writeJsonAtomic(stateJsonPath, {
+      liveOverrideSpec: liveOverrideSpec,
+      liveOverrideForPath: liveOverrideForPath,
+      activePresetId: activePresetId,
+      wordmarkOverride: wordmarkOverride,
+      wordmarkTextOverride: wordmarkTextOverride,
+      preferredEtchMode: preferredEtchMode
+    })
+  }
+
+  function persistVariantsJson(list) {
+    writeJsonAtomic(variantsJsonPath, list)
+  }
+
+  function applyLivePalette(spec, showWordmark, presetId, etchMode, wmText) {
+    var pal = Model.buildPaletteObject(spec, Commons.Color.urgent).spec
+    liveOverrideSpec = pal
+    liveOverrideForPath = displayedBackground
+    activePresetId = String(presetId || "")
+    if (showWordmark !== undefined && showWordmark !== null) {
+      wordmarkOverride = showWordmark ? "on" : "off"
+    }
+    if (wmText !== undefined && wmText !== null) {
+      wordmarkTextOverride = Model.safeWordmarkText(wmText)
+    }
+    if (etchMode && Model.ETCH_MODES.indexOf(etchMode) !== -1) {
+      preferredEtchMode = etchMode
+    }
+    persistStateJson()
+    if (!currentPixelFieldActive) {
+      var fallback = bundledWallpaperPath("1-omx-base-pixelfield.png")
+      if (fallback) chooseWallpaper(fallback, true)
+    }
+  }
+
+  function clearLiveOverride() {
+    liveOverrideSpec = null
+    liveOverrideForPath = ""
+    activePresetId = ""
+    wordmarkOverride = ""
+    wordmarkTextOverride = ""
+    preferredEtchMode = ""
+    persistStateJson()
+  }
+
+  function toggleWordmarkMode() {
+    var nextShow = currentPixelFieldClean
+    wordmarkOverride = nextShow ? "on" : "off"
+    persistStateJson()
+  }
+
+  function cycleBundledPreset() {
+    var presets = Model.ALL_COLOR_VARIATIONS
+    if (!presets || presets.length === 0) return
+    presetCycleIndex = (presetCycleIndex + 1) % presets.length
+    var chosen = presets[presetCycleIndex]
+    applyLivePalette(chosen, !currentPixelFieldClean, chosen.id, "")
+  }
+
+  function bundledWallpaperPath(fileName) {
+    // Prefer active theme backgrounds if present, otherwise plugin's own backgrounds/
+    var pluginBg = resolvedLocalPath("backgrounds/" + fileName)
+    return pluginBg
+  }
+
+  function safeThemeSlug() {
+    var t = String(currentThemeName || "omx-base").trim().toLowerCase().replace(/\s+/g, "-")
+    if (!/^[a-z0-9_][a-z0-9._+-]*$/.test(t)) return "omx-base"
+    return t
+  }
+
+  function saveVariantWallpaper(name, spec, showWordmark, setImmediately, wmText) {
+    if (busySavingWallpaper) return false
+    var cleanName = Model.safePlainText(name || "Custom Variant", 48)
+    if (!cleanName) cleanName = "Custom Variant"
+    var slug = Model.sanitizeVariantSlug(cleanName)
+    var themeSlug = safeThemeSlug()
+    var suffix = showWordmark ? "-pixelfield.png" : "-clean.png"
+    var outDir = configHome + "/backgrounds/" + themeSlug
+    var outPath = outDir + "/omx-base-" + slug + suffix
+    var pal = Model.buildPaletteObject(spec, Commons.Color.urgent).spec
+    var safeText = Model.safeWordmarkText(wmText || wordmarkTextOverride || "OMARCHY")
+    var scriptPath = resolvedLocalPath("render_wallpaper.py")
+
+    pendingSaveMeta = {
+      id: "omx-base-" + slug + (showWordmark ? "-wm" : "-cl"),
+      name: cleanName,
+      slug: slug,
+      path: outPath,
+      theme: themeSlug,
+      showWordmark: !!showWordmark,
+      wordmarkText: safeText,
+      bg: pal.bg,
+      dim: pal.dim,
+      mid: pal.mid,
+      lit: pal.lit,
+      hover: pal.hover,
+      crest: pal.crest,
+      bgHex: pal.bgHex,
+      accentHex: pal.accentHex,
+      secondaryHex: pal.secondaryHex,
+      harmony: pal.harmony,
+      colorCount: pal.colorCount,
+      stops: pal.stops,
+      createdAt: new Date().toISOString(),
+      setImmediately: !!setImmediately
+    }
+
+    busySavingWallpaper = true
+    saveWallpaperProc.command = [
+      "python3", scriptPath,
+      "--bg", pal.bg,
+      "--stops", (pal.stops || []).join(","),
+      "--wordmark", showWordmark ? "1" : "0",
+      "--text", safeText,
+      "--out", outPath
+    ]
+    saveWallpaperProc.running = true
+    return true
+  }
+
+  property var pendingSaveMeta: null
+
+  function chooseWallpaper(path, preserveLiveOverride) {
+    path = String(path || "").trim()
+    if (!path) return
+    if (!preserveLiveOverride) {
+      liveOverrideSpec = null
+      liveOverrideForPath = ""
+      wordmarkOverride = ""
+      wordmarkTextOverride = ""
+      persistStateJson()
+    } else {
+      liveOverrideForPath = path
+      persistStateJson()
+    }
+    bgSetProc.command = [
+      "bash", "-c",
+      'if command -v omarchy-theme-bg-set >/dev/null 2>&1; then omarchy-theme-bg-set "$1"; fi',
+      "_", path
+    ]
+    bgSetProc.running = true
+    setBackground(path, false)
+  }
+
+  function deleteSavedVariant(variantId) {
+    var list = savedVariants.slice()
+    var next = []
+    var removed = null
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === variantId) removed = list[i]
+      else next.push(list[i])
+    }
+    if (!removed) return false
+    var bgPrefix = configHome + "/backgrounds/"
+    if (removed.path && removed.path.indexOf(bgPrefix) === 0 && removed.path.indexOf("..") === -1) {
+      Commons.Util.execArgv(["rm", "-f", "--", removed.path])
+    }
+    savedVariants = next
+    var map = ({})
+    for (var j = 0; j < next.length; j++) map[next[j].path] = next[j]
+    variantByPath = map
+    persistVariantsJson(next)
+    variantDeleted(variantId)
+    return true
+  }
+
+  FileView {
+    path: root.currentThemeNamePath
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.currentThemeName = String(text() || "").trim() || "omx-base"
+    onFileChanged: reload()
+  }
+
+  FileView {
+    path: root.stateJsonPath
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.loadStateJson(text())
+    onFileChanged: reload()
+  }
+
+  FileView {
+    path: root.variantsJsonPath
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.loadVariantsJson(text())
+    onFileChanged: reload()
+  }
+
+  Process {
+    id: saveWallpaperProc
+    stderr: StdioCollector { id: saveWallpaperErr }
+    onExited: function(exitCode) {
+      root.busySavingWallpaper = false
+      var meta = root.pendingSaveMeta
+      root.pendingSaveMeta = null
+      if (!meta) return
+      if (exitCode !== 0) {
+        root.variantSaved(meta, false, String(saveWallpaperErr.text || "Failed to render wallpaper").trim())
+        return
+      }
+      var setNow = meta.setImmediately
+      delete meta.setImmediately
+      var list = root.savedVariants.slice()
+      var replaced = false
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].path === meta.path || list[i].id === meta.id) {
+          list[i] = meta
+          replaced = true
+          break
+        }
+      }
+      if (!replaced) list.unshift(meta)
+      root.savedVariants = list
+      var map = ({})
+      for (var j = 0; j < list.length; j++) map[list[j].path] = list[j]
+      root.variantByPath = map
+      root.persistVariantsJson(list)
+      if (setNow) root.chooseWallpaper(meta.path, false)
+      root.variantSaved(meta, true, "")
+    }
+  }
+
+  Process {
+    id: bgSetProc
+  }
+
   Process {
     id: sizeProbe
     property string path: ""
@@ -356,6 +742,10 @@ Item {
 
     function prepare(path: string): void {
       root.prepareBackground(path)
+    }
+
+    function openStudio(): void {
+      root.openStudio()
     }
   }
 
@@ -489,6 +879,9 @@ Item {
             anchors.fill: parent
             active: !panel.pixelFieldPaused
             showWordmark: !panel.pixelFieldClean
+            wordmarkText: root.activeWordmarkText
+            overridePaletteSpec: root.activeOverridePaletteSpec
+            overrideEtchMode: root.preferredEtchMode
           }
         }
       }
@@ -605,16 +998,17 @@ Item {
     required property var service
     property var pixelField: null
     anchors.fill: parent
-    acceptedButtons: Qt.LeftButton | Qt.RightButton
+    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
     onPressed: function(mouse) {
       if (pixelField && mouse.button === Qt.LeftButton) pixelField.pointerPressed(mouse.x, mouse.y)
     }
     onReleased: function(mouse) {
       if (pixelField && mouse.button === Qt.LeftButton) pixelField.pointerReleased(mouse.x, mouse.y)
+      else if (mouse.button === Qt.MiddleButton) service.openStudio()
     }
     onDoubleClicked: function(mouse) {
       if (mouse.button === Qt.RightButton) service.openThemeSwitcher()
-      else service.openSelector()
+      else if (mouse.button === Qt.LeftButton) service.openSelector()
       mouse.accepted = true
     }
   }

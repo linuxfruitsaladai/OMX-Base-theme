@@ -19,7 +19,7 @@ while (( $# > 0 )); do
       ;;
     -h|--help)
       echo "Usage: ./uninstall.sh [--yes]"
-      echo "Removes only bundled OMX-Base-theme files (backing up modified files and preserving user-added files) and restores omarchy.background."
+      echo "Removes bundled OMX-Base-theme files (backing up modified files and preserving user-added files) and restores omarchy.background."
       exit 0
       ;;
     *)
@@ -44,11 +44,22 @@ if (( ! ASSUME_YES )); then
   esac
 fi
 
-THEME_FILES=(
-  "colors.toml"
+BACKGROUND_FILES=(
   "backgrounds/1-omx-base-pixelfield.png"
   "backgrounds/2-omx-base-clean.png"
+  "backgrounds/3-omx-base-cyan-pixelfield.png"
+  "backgrounds/4-omx-base-violet-pixelfield.png"
+  "backgrounds/5-omx-base-rose-pixelfield.png"
+  "backgrounds/6-omx-base-emerald-pixelfield.png"
+  "backgrounds/7-omx-base-amber-pixelfield.png"
+  "backgrounds/8-omx-base-crimson-pixelfield.png"
+  "backgrounds/9-omx-base-monochrome-pixelfield.png"
+)
+
+THEME_FILES=(
+  "colors.toml"
   "preview.png"
+  "${BACKGROUND_FILES[@]}"
 )
 
 PLUGIN_FILES=(
@@ -56,6 +67,11 @@ PLUGIN_FILES=(
   "Background.qml"
   "DesktopPixelField.qml"
   "PixelFieldModel.js"
+  "BarWidget.qml"
+  "Panel.qml"
+  "render_wallpaper.py"
+  "i18n/en.json"
+  "${BACKGROUND_FILES[@]}"
   "install.sh"
   "uninstall.sh"
   "LICENSE"
@@ -95,30 +111,44 @@ remove_bundled_file() {
   rm -f "$target"
 }
 
-if omarchy plugin list --json 2>/dev/null | jq -e --arg id "$PLUGIN_ID" 'any(.[]; .id == $id and .enabled)' >/dev/null; then
-  omarchy plugin disable "$PLUGIN_ID"
+SHELL_RUNNING=0
+if omarchy plugin list --json >/dev/null 2>&1; then
+  SHELL_RUNNING=1
+  if omarchy plugin list --json 2>/dev/null | jq -e --arg id "$PLUGIN_ID" 'any(.[]; .id == $id and .enabled)' >/dev/null; then
+    omarchy plugin disable "$PLUGIN_ID" || true
+  fi
+  omarchy plugin enable omarchy.background >/dev/null 2>&1 || true
 fi
 
-omarchy plugin enable omarchy.background || true
-
-# Remove ONLY bundled files; preserve any user-added files in either directory.
+# Remove ONLY bundled theme files; preserve any user-added files.
 for rel in "${THEME_FILES[@]}"; do
   remove_bundled_file "$THEME_DEST/$rel" "theme/$rel"
 done
 
-for rel in "${PLUGIN_FILES[@]}"; do
-  remove_bundled_file "$PLUGIN_DEST/$rel" "plugin/$rel"
-done
+if [[ -d "$PLUGIN_DEST/.git" ]]; then
+  if (( SHELL_RUNNING )); then
+    omarchy plugin remove "$PLUGIN_ID" --yes >/dev/null 2>&1 || rm -rf "$PLUGIN_DEST"
+  else
+    rm -rf "$PLUGIN_DEST"
+  fi
+else
+  for rel in "${PLUGIN_FILES[@]}"; do
+    remove_bundled_file "$PLUGIN_DEST/$rel" "plugin/$rel"
+  done
+  rmdir "$PLUGIN_DEST/backgrounds" 2>/dev/null || true
+  rmdir "$PLUGIN_DEST/i18n" 2>/dev/null || true
+  rmdir "$PLUGIN_DEST" 2>/dev/null || true
+fi
 
 rmdir "$THEME_DEST/backgrounds" 2>/dev/null || true
 rmdir "$THEME_DEST" 2>/dev/null || true
-rmdir "$PLUGIN_DEST" 2>/dev/null || true
 rm -f "$LEDGER_FILE"
 
-omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
-
-if [[ "$(omarchy-shell lock isLocked 2>/dev/null || echo false)" != "true" ]]; then
-  omarchy restart shell
+if (( SHELL_RUNNING )); then
+  omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+  if [[ "$(omarchy-shell lock isLocked 2>/dev/null || echo false)" != "true" ]]; then
+    omarchy restart shell >/dev/null 2>&1 || true
+  fi
 fi
 
 if (( BACKUP_USED )); then

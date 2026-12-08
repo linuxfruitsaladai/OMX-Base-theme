@@ -1,16 +1,27 @@
 {
   "schemaVersion": 1,
   "id": "linuxfruitsaladai.omx-base-bg",
-  "name": "OMX-Base PixelField Background",
-  "version": "1.0.0",
+  "name": "OMX-Base PixelField & Color Studio",
+  "version": "1.1.0",
   "author": "LinuxFruitSalad-HAZK",
   "license": "MIT",
-  "description": "Ultra-low-RAM animated Bayer-dithered pixel field and etched OMARCHY wordmark desktop background from OMX-LockScreen-LFS.",
+  "description": "Ultra-low-RAM animated Bayer-dithered pixel field background, interactive color palette studio, and custom wallpaper generator.",
   "kinds": [
-    "service"
+    "service",
+    "bar-widget",
+    "panel"
   ],
   "entryPoints": {
-    "service": "Background.qml"
+    "service": "Background.qml",
+    "barWidget": "BarWidget.qml",
+    "panel": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "OMX-Base Studio",
+    "description": "Open the PixelField color palette creator and wallpaper picker",
+    "category": "Appearance",
+    "allowMultiple": false,
+    "defaultSection": "right"
   },
   "omarchy": {
     "clonedFrom": "omarchy.background"
