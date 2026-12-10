@@ -5,7 +5,7 @@
 <h1 align="center">🥗🎨 OMX-Base-theme</h1>
 
 <p align="center">
-  <b>True-black OLED Omarchy theme + 10-million-color OKLCH spectrum studio + unified Desktop, Lock Screen, and LUKS Boot Page suite.</b><br />
+  <b>True-black OLED Omarchy theme + 500 mixed/mono/dual/quirky 1–5 color palettes + independent Wallpaper, Lock Screen &amp; LUKS Boot sync.</b><br />
   <sub>A cohesive Omarchy theme (<code>omx-base</code>) and multi-plugin shell suite combining <code>linuxfruitsaladai.omx-base-bg</code>, <a href="https://github.com/linuxfruitsaladai/OMX-LockScreen-LFS">OMX-LockScreen-LFS</a>, and <a href="https://github.com/linuxfruitsaladai/OMX-Lukspage">OMX-Lukspage</a>, freshly tossed by <b>LinuxFruitSalad-HAZK</b>.</sub>
 </p>
 
@@ -15,11 +15,11 @@
 
 ```toml
 [recipe]
-palette   = "True-black OLED (#000000) + 10M-color 24-bit OKLCH perceptual gamut + 400+ built-in presets"
-studio    = "5-tab Overlay Studio: Variations (400+), 10M Chooser & 2D Spectrum Picker, Creator (12 harmonies, 5-240 stops), Wallpapers, Plugins"
-cohesion  = "Sync Desktop Background, Lock Screen (OMX-LockScreen-LFS), and LUKS Boot Page (OMX-Lukspage) together or individually"
-wordmark  = "Rename the pixel wordmark live (OMARCHY -> anything you type!) or toggle Clean Mode across targets"
-wallpaper = "Export any custom color + wordmark combo (up to 240 stops) as a compact 1920x1080 indexed PNG"
+palette   = "True-black OLED (#000000) + 10M-color 24-bit OKLCH spectrum + 500 curated 1-5 color variations"
+studio    = "5-tab Studio: Variations (500), 10M Randomizer & 2D Spectrum Picker, Creator (1-5 colors), Wallpapers (7 prebuilt), Plugins"
+cohesion  = "Set Wallpaper, Lock Screen (OMX-LockScreen-LFS), and LUKS Boot Page (OMX-Lukspage) independently or all 3 together"
+wordmark  = "Rename the pixel wordmark live (OMARCHY -> anything you type!) or toggle Clean Mode per target"
+wallpaper = "Export any 1-5 color + wordmark combo as a compact 1920x1080 indexed PNG (7 prebuilt bundled)"
 diet      = "0 video daemons, ~123 KB Canvas VRAM, 0.4%-0.6% CPU idle, 0% CPU when fullscreen/locked"
 compat    = "Omarchy 4.5 / 4.6+ suite: GitHub Plugin Add, Theme Install, or ./install.sh [--only bg,lock,luks]"
 ```
@@ -95,16 +95,16 @@ Every variation ships as a tiny `1920×1080` indexed PNG (for zero-daemon live r
 
 - **Bar Widget (`BarWidget.qml`)**: Drops a compact palette icon with a live accent-color dot right into your Omarchy bar (`right` section by default).
   - **Left-click**: Open / close **OMX-Base Studio**
-  - **Right-click**: Cycle live through the **400+ color variations** (across all enabled targets!)
+  - **Right-click**: Cycle live through the **500 color variations**
   - **Middle-click**: Toggle **Wordmark** vs **Clean Mode**
 - **OMX-Base Studio (`Panel.qml`)**: Summonable via bar click, middle-click on the desktop, or `omarchy-shell shell summon linuxfruitsaladai.omx-base-bg`.
-  - **Variations (`400+`)**: Curated presets plus your saved 10M custom variations, filterable by search or category (`All`, `Neon`, `Dual-Tone`, `Prism`, `Spectrum`, `Atmospheric`, `Classics`, `Pastel & Day`).
-  - **10M Chooser (`ChooserTab.qml` + `SpectrumPicker.qml`)**: Interactive **2D Continuous 24-bit OKLCH Spectrum Picker** across the 10-million-color human-visible gamut, plus a **Randomized Color Chooser** batch sampler with Backdrop filters, Harmony filters, channel locks (`Lock Bg`, `Lock Accent`, `Lock Sec`), WCAG contrast readout, and **Save Variation**.
-  - **Creator**: Dial in custom **Base Background**, **Primary Accent**, **Secondary Tint**, and **12 harmony modes** (`classic`, `dualtone`, `mixture`, `prism`, `neon`, `subtle`, `complementary`, `split`, `triadic`, `tetradic`, `analogous`, `spectrum`), or mash **Randomize 10M** for full-spectrum perceptual combinations.
-  - **Color Set (`5–240`)**: Slide smoothly from a classic **5-color** ramp up to a **240-color** OKLab/OKLCH perceptual gradient spectrum.
-  - **Plugins & Targets (`PluginsTab.qml`)**: Toggle **Sync Together Across All Targets** or manage **Desktop Background**, **Lock Screen (`plugins/omx-lockscreen-lfs`)**, and **LUKS Boot Page (`plugins/omx-lukspage`)** individually — install/enable/disable companions, preview Lock Screen or LUKS Page, sync boot splash colors, or copy settings across targets.
-  - **Rename Wordmark**: Type anything up to 24 characters (`A–Z`, `0–9`, `- _ . : / + ! ? * #`) to etch your own pixel wordmark live across Desktop, Lock Screen, LUKS Page, and exported PNGs.
-  - **Save & Choose Wallpapers**: Click **Save** or **Save & Set Wallpaper** to render a crisp `1920×1080` indexed PNG (`~5–12 KB`) into `~/.config/omarchy/backgrounds/<theme>/` via `render_wallpaper.py`.
+  - **Variations (`500`)**: Curated **Mixed**, **Mono**, **Dual-Color**, **Quirky**, **Neon**, **Pastel & Day**, and **Classics** palettes (1–5 colors each) plus your saved custom variations.
+  - **10M Randomizer (`ChooserTab.qml` + `SpectrumPicker.qml`)**: Interactive **2D Continuous 24-bit OKLCH Spectrum Picker** across the 10-million-color human-visible gamut, plus a **Randomized Color Chooser** (`1–5` colors) with Backdrop filters, Harmony filters, channel locks (`Lock Bg`, `Lock Accent`, `Lock Sec`), contrast readout, and **Save Variation**.
+  - **Creator**: Dial in custom **Base Background**, **Primary Accent**, **Secondary Tint**, and **13 harmony modes** (`classic`, `dualtone`, `mixture`, `prism`, `neon`, `subtle`, `complementary`, `split`, `triadic`, `tetradic`, `analogous`, `spectrum`, `quirky`), or mash **Randomize** for full-spectrum `1–5` color combinations.
+  - **Color Set (`1–5`)**: Pick **1** (pure Mono), **2** (Dual-Color), **3**, **4**, or **5** colors max.
+  - **Independent or Together Targets (`PluginsTab.qml`)**: Set **Wallpaper**, **Lock Screen (`plugins/omx-lockscreen-lfs`)**, and **LUKS Boot Page (`plugins/omx-lukspage`)** independently with their own palette/wordmark/etch settings, or toggle **All 3 Together**.
+  - **Rename Wordmark**: Type anything up to 24 characters (`A–Z`, `0–9`, `- _ . : / + ! ? * #`) to etch your own pixel wordmark live per target and inside exported PNGs.
+  - **Save & Choose Wallpapers**: Ships **7 prebuilt wallpapers** and lets you render custom `1920×1080` indexed PNGs (`1–5` colors) into `~/.config/omarchy/backgrounds/<theme>/` via `render_wallpaper.py`.
 
 ---
 

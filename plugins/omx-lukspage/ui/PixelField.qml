@@ -612,7 +612,7 @@ Item {
       let nStops = root.fieldPalette.colorCount || 5
       let errRole = root.fieldPalette.errorRole || (nStops + 1)
       let harm = (root.fieldPalette.spec && root.fieldPalette.spec.harmony) || "classic"
-      let multiColor = nStops > 5 || Model.isMultiStopHarmony(harm)
+      let multiColor = nStops !== 5 || Model.isMultiStopHarmony(harm)
       let maxStopIdx = nStops - 1
 
       ctx.fillStyle = cssTable[0]
@@ -781,7 +781,7 @@ Item {
       let nStops = root.fieldPalette.colorCount || 5
       let errRole = root.fieldPalette.errorRole || (nStops + 1)
       let harm = (root.fieldPalette.spec && root.fieldPalette.spec.harmony) || "classic"
-      let multiColor = nStops > 5 || Model.isMultiStopHarmony(harm)
+      let multiColor = nStops !== 5 || Model.isMultiStopHarmony(harm)
       let maxStopIdx = nStops - 1
       let sLut = root.sinLut
       let sLutMask = Model.SIN_LUT_SIZE - 1

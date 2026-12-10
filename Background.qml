@@ -50,7 +50,7 @@ Item {
   property string wordmarkOverride: "" // "", "on", "off"
   property string wordmarkTextOverride: ""
   property string preferredEtchMode: ""
-  property bool syncTogether: true
+  property bool syncTogether: false
   property var targets: ({ desktop: true, lockscreen: true, lukspage: true })
   property var targetSpecs: ({ desktop: null, lockscreen: null, lukspage: null })
   property var customVariations: []
@@ -96,6 +96,12 @@ Item {
   }
   readonly property var activeOverridePaletteSpec: {
     if (!desktopTargetEnabled) return null
+    if (!root.syncTogether) {
+      if (desktopTargetEntry && desktopTargetEntry.paletteSpec) return desktopTargetEntry.paletteSpec
+      if (activeVariantRecord) return activeVariantRecord
+      if (activeBundledMeta) return Model.presetById(activeBundledMeta.presetId)
+      return null
+    }
     if (desktopTargetEntry && desktopTargetEntry.paletteSpec) return desktopTargetEntry.paletteSpec
     if (liveOverrideSpec && (!liveOverrideForPath || liveOverrideForPath === displayedBackground)) {
       return liveOverrideSpec
@@ -103,6 +109,18 @@ Item {
     if (activeVariantRecord) return activeVariantRecord
     if (activeBundledMeta) return Model.presetById(activeBundledMeta.presetId)
     return null
+  }
+  readonly property string desktopAccentHex: {
+    var s = specForTarget("desktop")
+    return (s && s.paletteSpec && (s.paletteSpec.accentHex || s.paletteSpec.lit)) || activePalette.hexes[3] || "#7aa2f7"
+  }
+  readonly property string lockscreenAccentHex: {
+    var s = specForTarget("lockscreen")
+    return (s && s.paletteSpec && (s.paletteSpec.accentHex || s.paletteSpec.lit)) || activePalette.hexes[3] || "#7aa2f7"
+  }
+  readonly property string lukspageAccentHex: {
+    var s = specForTarget("lukspage")
+    return (s && s.paletteSpec && (s.paletteSpec.accentHex || s.paletteSpec.lit)) || activePalette.hexes[3] || "#7aa2f7"
   }
   readonly property var activePalette: Model.resolvePalette(
     currentThemeName,
@@ -624,8 +642,30 @@ Item {
 
   function specForTarget(targetKey) {
     var t = String(targetKey || "desktop")
-    if (!syncTogether && targetSpecs && targetSpecs[t] && targetSpecs[t].paletteSpec) {
-      return targetSpecs[t]
+    if (!syncTogether) {
+      if (targetSpecs && targetSpecs[t] && targetSpecs[t].paletteSpec) {
+        return targetSpecs[t]
+      }
+      if (t === "desktop") {
+        var deskSpec = null
+        if (activeVariantRecord) deskSpec = activeVariantRecord
+        else if (activeBundledMeta) deskSpec = Model.presetById(activeBundledMeta.presetId)
+        else deskSpec = Model.paletteSpecFromThemePreset(currentThemeName, Commons.Color.background, Commons.Color.accent, Commons.Color.foreground)
+        return {
+          paletteSpec: deskSpec,
+          showWordmark: !currentPixelFieldClean,
+          wordmarkText: activeWordmarkText,
+          etchMode: activeEtchMode || "laseretch",
+          presetId: activePresetId
+        }
+      }
+      return {
+        paletteSpec: Model.paletteSpecFromThemePreset(currentThemeName, Commons.Color.background, Commons.Color.accent, Commons.Color.foreground),
+        showWordmark: true,
+        wordmarkText: "OMARCHY",
+        etchMode: "laseretch",
+        presetId: ""
+      }
     }
     if (liveOverrideSpec) {
       return {

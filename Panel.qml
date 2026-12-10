@@ -19,7 +19,13 @@ Item {
   property int activeTab: 0 // 0 = Variations, 1 = 10M Chooser, 2 = Creator, 3 = Wallpapers, 4 = Plugins
   property string activeCategory: "all"
   property string searchQuery: ""
-  property string editingTarget: "all" // "all" | "desktop" | "lockscreen" | "lukspage"
+  property string editingTarget: "desktop" // "desktop" | "lockscreen" | "lukspage" | "all"
+  readonly property string editingTargetLabel: {
+    if (service && service.syncTogether) return strings.t("studio.plugins.targetAll")
+    if (editingTarget === "lockscreen") return strings.t("studio.plugins.targetLockscreen")
+    if (editingTarget === "lukspage") return strings.t("studio.plugins.targetLukspage")
+    return strings.t("studio.plugins.targetDesktop")
+  }
 
   // Draft palette state edited in the studio
   property string draftName: ""
@@ -128,7 +134,11 @@ Item {
 
   function syncFromService() {
     if (!service) return
-    editingTarget = service.syncTogether !== false ? "all" : (editingTarget === "all" ? "desktop" : editingTarget)
+    if (service.syncTogether) {
+      editingTarget = "all"
+    } else if (editingTarget === "all") {
+      editingTarget = "desktop"
+    }
     var targetEntry = service.specForTarget(editingTarget === "all" ? "desktop" : editingTarget)
     if (targetEntry && targetEntry.paletteSpec) {
       loadSpecIntoStudio(
@@ -150,6 +160,7 @@ Item {
   }
 
   function switchEditingTarget(targetKey) {
+    if (service && service.syncTogether) service.setSyncTogether(false)
     editingTarget = targetKey
     if (!service) return
     var entry = service.specForTarget(targetKey)
@@ -249,31 +260,31 @@ Item {
   }
 
   function applyPreset(preset, labelName, presetId) {
-    loadSpecIntoStudio(preset, draftShowWordmark, presetId, labelName || "", null, preset.harmony === "prism" || preset.harmony === "spectrum" || preset.colorCount > 5)
+    loadSpecIntoStudio(preset, draftShowWordmark, presetId, labelName || "", null, true)
     if (autoApplyLive) applyLiveNow(true)
   }
 
   function randomizeVariation() {
-    var spec = Model.generateRandomSpectrumSpec(root.draftColorCount, { harmony: "random", bgMode: "any" })
-    loadSpecIntoStudio(spec, draftShowWordmark, "", spec.oklchLabel || "", null, false)
+    var spec = Model.generateRandomSpectrumSpec(root.draftColorCount, { harmony: "random", bgMode: "any", randomColorCount: true })
+    loadSpecIntoStudio(spec, draftShowWordmark, "", spec.oklchLabel || "", null, true)
     if (autoApplyLive) applyLiveNow(true)
   }
 
   function applyLiveNow(silent) {
     if (!service) return
-    var scope = service.syncTogether !== false ? "all" : root.editingTarget
+    var scope = service.syncTogether ? "all" : root.editingTarget
     service.applyLivePalette(draftPaletteSpec, draftShowWordmark, selectedPresetId, draftEtchMode, draftWordmarkText, scope)
     if (!silent) {
       statusError = false
       statusMessage = scope === "all"
         ? strings.t("studio.status.applied")
-        : strings.t("studio.status.appliedTarget").arg(scope)
+        : strings.t("studio.status.appliedTarget").arg(root.editingTargetLabel)
     }
   }
 
   function followThemeNow() {
     if (!service) return
-    var scope = service.syncTogether !== false ? "all" : root.editingTarget
+    var scope = service.syncTogether ? "all" : root.editingTarget
     service.clearLiveOverride(scope)
     syncFromService()
     statusError = false
@@ -397,36 +408,68 @@ Item {
           anchors.margins: Style.space(12)
           spacing: Style.space(10)
 
-          // ---- Header Bar ------------------------------------------------
-          RowLayout {
+          // ---- Two-Row Responsive Header (never overflows card width) ----
+          ColumnLayout {
             Layout.fillWidth: true
-            spacing: Style.space(8)
+            spacing: Style.space(6)
 
-            Column {
-              spacing: Style.space(1)
-              Text {
-                textFormat: Text.PlainText
-                text: strings.t("studio.title")
-                color: Commons.Color.popups.text
-                font.family: Style.font.family
-                font.pixelSize: Style.font.subtitle
-                font.bold: true
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(8)
+
+              Column {
+                Layout.fillWidth: true
+                spacing: Style.space(1)
+                Text {
+                  width: parent.width
+                  textFormat: Text.PlainText
+                  text: strings.t("studio.title")
+                  color: Commons.Color.popups.text
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.subtitle
+                  font.bold: true
+                  elide: Text.ElideRight
+                }
+                Text {
+                  width: parent.width
+                  textFormat: Text.PlainText
+                  text: strings.t("studio.subtitle")
+                  color: Qt.darker(Commons.Color.popups.text, 1.45)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                  elide: Text.ElideRight
+                }
               }
-              Text {
-                textFormat: Text.PlainText
-                text: strings.t("studio.subtitle")
-                color: Qt.darker(Commons.Color.popups.text, 1.45)
-                font.family: Style.font.family
-                font.pixelSize: Style.font.caption
+
+              Button {
+                iconText: "\u{F049F}"
+                text: strings.t("studio.action.randomize")
+                bordered: true
+                fontSize: Style.font.caption
+                onClicked: root.randomizeVariation()
+              }
+
+              Button {
+                text: strings.t("studio.action.followTheme")
+                bordered: true
+                fontSize: Style.font.caption
+                onClicked: root.followThemeNow()
+              }
+
+              Button {
+                iconText: "\u{F0156}"
+                tooltipText: strings.t("studio.action.close")
+                bordered: true
+                onClicked: root.close()
               }
             }
 
-            Item { Layout.fillWidth: true }
-
-            Row {
-              spacing: Style.space(4)
+            RowLayout {
+              Layout.fillWidth: true
+              spacing: Style.space(5)
 
               Button {
+                Layout.fillWidth: true
                 text: strings.t("studio.tab.variations") + " (" + root.allVariations.length + ")"
                 iconText: "\u{F03D8}"
                 selected: root.activeTab === 0
@@ -435,6 +478,7 @@ Item {
                 onClicked: root.activeTab = 0
               }
               Button {
+                Layout.fillWidth: true
                 text: strings.t("studio.tab.chooser")
                 iconText: "\u{F049F}"
                 selected: root.activeTab === 1
@@ -443,6 +487,7 @@ Item {
                 onClicked: root.activeTab = 1
               }
               Button {
+                Layout.fillWidth: true
                 text: strings.t("studio.tab.creator")
                 iconText: "\u{F03EB}"
                 selected: root.activeTab === 2
@@ -451,6 +496,7 @@ Item {
                 onClicked: root.activeTab = 2
               }
               Button {
+                Layout.fillWidth: true
                 text: strings.t("studio.tab.wallpapers") + (root.service ? " (" + (Model.BUNDLED_WALLPAPERS.length + root.service.savedVariants.length) + ")" : "")
                 iconText: "\u{F02E9}"
                 selected: root.activeTab === 3
@@ -459,6 +505,7 @@ Item {
                 onClicked: root.activeTab = 3
               }
               Button {
+                Layout.fillWidth: true
                 text: strings.t("studio.tab.plugins")
                 iconText: "\u{F0431}"
                 selected: root.activeTab === 4
@@ -466,26 +513,6 @@ Item {
                 fontSize: Style.font.caption
                 onClicked: root.activeTab = 4
               }
-            }
-
-            Button {
-              iconText: "\u{F049F}"
-              text: strings.t("studio.action.randomize")
-              bordered: true
-              onClicked: root.randomizeVariation()
-            }
-
-            Button {
-              text: strings.t("studio.action.followTheme")
-              bordered: true
-              onClicked: root.followThemeNow()
-            }
-
-            Button {
-              iconText: "\u{F0156}"
-              tooltipText: strings.t("studio.action.close")
-              bordered: true
-              onClicked: root.close()
             }
           }
 
@@ -654,14 +681,14 @@ Item {
                   }
                   Item { Layout.fillWidth: true }
                   Repeater {
-                    model: [5, 16, 32, 64, 100, 180, 240]
+                    model: [1, 2, 3, 4, 5]
                     delegate: Button {
                       required property int modelData
                       text: String(modelData)
                       selected: root.draftColorCount === modelData
                       bordered: true
                       fontSize: Math.max(10, Style.font.caption - 1)
-                      horizontalPadding: Style.space(5)
+                      horizontalPadding: Style.space(7)
                       verticalPadding: Style.space(2)
                       onClicked: {
                         root.draftColorCount = modelData
@@ -743,48 +770,40 @@ Item {
                 }
               }
 
-              // Target Sync Pill Bar (Together vs Individual Target)
+              // Target Mode Selector (Independent vs All 3 Together)
               RowLayout {
                 Layout.fillWidth: true
                 spacing: Style.space(4)
-
-                Button {
-                  text: (!root.service || root.service.syncTogether !== false)
-                    ? strings.t("studio.plugins.targetAll")
-                    : strings.t("studio.plugins.editingTarget")
-                  selected: !root.service || root.service.syncTogether !== false
-                  bordered: true
-                  fontSize: Math.max(10, Style.font.caption - 1)
-                  horizontalPadding: Style.space(6)
-                  verticalPadding: Style.space(2)
-                  onClicked: {
-                    if (!root.service) return
-                    var next = root.service.syncTogether === false
-                    root.service.setSyncTogether(next)
-                    root.editingTarget = next ? "all" : "desktop"
-                  }
-                }
 
                 Repeater {
                   model: [
                     { key: "desktop", labelKey: "studio.plugins.targetDesktop" },
                     { key: "lockscreen", labelKey: "studio.plugins.targetLockscreen" },
-                    { key: "lukspage", labelKey: "studio.plugins.targetLukspage" }
+                    { key: "lukspage", labelKey: "studio.plugins.targetLukspage" },
+                    { key: "all", labelKey: "studio.plugins.targetAll" }
                   ]
                   delegate: Button {
                     required property var modelData
-                    readonly property bool syncAll: !root.service || root.service.syncTogether !== false
-                    readonly property bool targetOn: !root.service || !root.service.targets || root.service.targets[modelData.key] !== false
+                    readonly property bool syncAll: !!(root.service && root.service.syncTogether)
+                    Layout.fillWidth: true
                     text: strings.t(modelData.labelKey)
-                    selected: syncAll ? targetOn : (root.editingTarget === modelData.key)
+                    selected: modelData.key === "all" ? syncAll : (!syncAll && root.editingTarget === modelData.key)
                     bordered: true
+                    accent: !root.service ? root.draftAccentHex
+                      : (modelData.key === "desktop" ? root.service.desktopAccentHex
+                      : (modelData.key === "lockscreen" ? root.service.lockscreenAccentHex
+                      : (modelData.key === "lukspage" ? root.service.lukspageAccentHex : root.draftAccentHex)))
                     fontSize: Math.max(10, Style.font.caption - 1)
-                    horizontalPadding: Style.space(6)
+                    horizontalPadding: Style.space(4)
                     verticalPadding: Style.space(2)
                     onClicked: {
                       if (!root.service) return
-                      if (syncAll) root.service.setTargetEnabled(modelData.key, !targetOn)
-                      else root.switchEditingTarget(modelData.key)
+                      if (modelData.key === "all") {
+                        root.service.setSyncTogether(true)
+                        root.editingTarget = "all"
+                      } else {
+                        root.switchEditingTarget(modelData.key)
+                      }
                     }
                   }
                 }
@@ -822,7 +841,7 @@ Item {
 
                     Button {
                       Layout.fillWidth: true
-                      text: strings.t("studio.action.applyLive")
+                      text: strings.t("studio.action.applyTo").arg(root.editingTargetLabel)
                       bordered: true
                       onClicked: root.applyLiveNow(false)
                     }
@@ -958,7 +977,7 @@ Item {
                         spacing: Style.space(7)
 
                         Rectangle {
-                          width: Style.space(28)
+                          width: Style.space(32)
                           height: Style.space(22)
                           radius: Math.max(2, Style.cornerRadius / 2)
                           color: varCell.modelData.bg
@@ -968,9 +987,15 @@ Item {
                           Row {
                             anchors.centerIn: parent
                             spacing: 1
-                            Rectangle { width: 5; height: 10; radius: 1; color: varCell.modelData.dim }
-                            Rectangle { width: 5; height: 10; radius: 1; color: varCell.modelData.lit }
-                            Rectangle { width: 5; height: 10; radius: 1; color: varCell.modelData.crest }
+                            Repeater {
+                              model: (varCell.modelData.stops && varCell.modelData.stops.length > 0)
+                                ? varCell.modelData.stops
+                                : [varCell.modelData.dim, varCell.modelData.lit, varCell.modelData.crest]
+                              delegate: Rectangle {
+                                required property string modelData
+                                width: 4; height: 12; radius: 1; color: modelData
+                              }
+                            }
                           }
                         }
 
@@ -990,7 +1015,7 @@ Item {
                           Text {
                             width: parent.width
                             textFormat: Text.PlainText
-                            text: varCell.modelData.lit.toUpperCase() + (varCell.modelData.colorCount > 5 ? " · " + varCell.modelData.colorCount + "c" : "")
+                            text: varCell.modelData.lit.toUpperCase() + " · " + (varCell.modelData.colorCount || 5) + "c · " + (varCell.modelData.harmony || "classic")
                             color: Qt.darker(Commons.Color.popups.text, 1.45)
                             font.family: Style.font.family
                             font.pixelSize: Math.max(9, Style.font.caption - 2)

@@ -2,7 +2,7 @@
 
 // Ported from OMX-LockScreen-LFS / https://omarchy.org/ (HeroPixelField + wordmark-bitmap),
 // tuned for minimal RAM, CPU, and GPU usage as a desktop wallpaper and extended
-// with the OMX-Base Color & Wallpaper Studio (400+ variations, 5-240 color sets,
+// with the OMX-Base Color & Wallpaper Studio (500 curated variations, 1-5 color sets,
 // true 24-bit RGB + perceptual OKLab/OKLCH engine, and live custom pixel wordmark text).
 
 var BAYER_8X8 = [
@@ -720,10 +720,10 @@ var SIN_LUT_SIZE = 256;
 
 var HARMONY_MODES = [
   "classic", "dualtone", "mixture", "prism", "neon", "subtle",
-  "complementary", "split", "triadic", "tetradic", "analogous", "spectrum"
+  "complementary", "split", "triadic", "tetradic", "analogous", "spectrum", "quirky"
 ];
-var COLOR_COUNT_MIN = 5;
-var COLOR_COUNT_MAX = 240;
+var COLOR_COUNT_MIN = 1;
+var COLOR_COUNT_MAX = 5;
 
 var THEME_PALETTES = {
   "omx-base":         { bg: "#000000", dim: "#222e52", mid: "#4963a5", lit: "#7aa2f7", hover: "#a2bdfc", crest: "#d6e2ff" },
@@ -775,18 +775,15 @@ var BUNDLED_WALLPAPERS = [
   { file: "4-omx-base-violet-pixelfield.png",     name: "Neon Violet",    presetId: "violet",     showWordmark: true },
   { file: "5-omx-base-rose-pixelfield.png",       name: "Neon Rose",      presetId: "rose",       showWordmark: true },
   { file: "6-omx-base-emerald-pixelfield.png",    name: "Tokyo Emerald",  presetId: "emerald",    showWordmark: true },
-  { file: "7-omx-base-amber-pixelfield.png",      name: "LED Amber",      presetId: "amber",      showWordmark: true },
-  { file: "8-omx-base-crimson-pixelfield.png",    name: "Crimson Pulse",  presetId: "crimson",    showWordmark: true },
   { file: "9-omx-base-monochrome-pixelfield.png", name: "OLED Silver",    presetId: "monochrome", showWordmark: true }
 ];
 
 var BASE_SWATCHES = [
-  "#000000", "#05070d", "#0a0c12", "#0d0914", "#08100e", "#120c0c", "#121212", "#e8e8e8"
+  "#000000", "#05070d", "#0b0814", "#06100d", "#120a09", "#141414", "#efefef"
 ];
 
 var ACCENT_SWATCHES = [
-  "#7aa2f7", "#0db9d7", "#3ce7ff", "#bb9af7", "#f056f5", "#f7768e",
-  "#ff4d6d", "#ff9e64", "#e0af68", "#9ece6a", "#2de2b8", "#dce4ff"
+  "#7aa2f7", "#0db9d7", "#bb9af7", "#f7768e", "#9ece6a", "#ffb703", "#dce4ff"
 ];
 
 function clamp(v, lo, hi) {
@@ -1154,7 +1151,7 @@ function perceptualColorName(hexOrRgb) {
   return prefix + " " + hueWord;
 }
 
-// Uniform strategy table for all 12 harmony modes (no per-mode copy-pasted branches)
+// Uniform strategy table for all 13 harmony modes (no per-mode copy-pasted branches)
 var HARMONY_STRATEGIES = {
   classic:       { dimT: 0.28, midT: 0.62, hoverT: 0.32, crestT: 0.62, useSec: false, hueOffsets: null,                sweepDeg: 0,   chromaFloor: 0.08, multiHueMix: false },
   neon:          { dimT: 0.34, midT: 0.72, hoverT: 0.34, crestT: 0.68, useSec: false, hueOffsets: null,                sweepDeg: 0,   chromaFloor: 0.16, multiHueMix: false },
@@ -1166,9 +1163,20 @@ var HARMONY_STRATEGIES = {
   tetradic:      { dimT: 0.46, midT: 0.50, hoverT: 0.25, crestT: 0.55, useSec: true,  hueOffsets: [90, 180, 270, 0],   sweepDeg: 0,   chromaFloor: 0.14, multiHueMix: true  },
   analogous:     { dimT: 0.42, midT: 0.55, hoverT: 0.26, crestT: 0.58, useSec: true,  hueOffsets: [-35, 0, 35, 65],    sweepDeg: 0,   chromaFloor: 0.12, multiHueMix: true  },
   mixture:       { dimT: 0.46, midT: 0.50, hoverT: 0.25, crestT: 0.55, useSec: true,  hueOffsets: [110, 210, 0, 45],   sweepDeg: 0,   chromaFloor: 0.14, multiHueMix: true  },
+  quirky:        { dimT: 0.44, midT: 0.50, hoverT: 0.26, crestT: 0.58, useSec: true,  hueOffsets: [137, 278, 0, 52],   sweepDeg: 0,   chromaFloor: 0.15, multiHueMix: true  },
   prism:         { dimT: 0.45, midT: 0.50, hoverT: 0.25, crestT: 0.55, useSec: true,  hueOffsets: null,                sweepDeg: 240, chromaFloor: 0.15, multiHueMix: true  },
   spectrum:      { dimT: 0.45, midT: 0.50, hoverT: 0.25, crestT: 0.55, useSec: true,  hueOffsets: null,                sweepDeg: 360, chromaFloor: 0.16, multiHueMix: true  }
 };
+
+var MULTI_STOP_HARMONIES = {
+  dualtone: true, mixture: true, prism: true, spectrum: true,
+  triadic: true, tetradic: true, analogous: true, complementary: true,
+  split: true, quirky: true
+};
+
+function isMultiStopHarmony(harmony) {
+  return !!MULTI_STOP_HARMONIES[String(harmony || "").toLowerCase()];
+}
 
 function _interpolateWaypoints(waypoints, count, useOklch) {
   var stops = [];
@@ -1213,23 +1221,33 @@ function _buildStrategyWaypoints(anchors, accentRgb, secRgb, strategy, lightBg) 
 }
 
 function buildMultiStops(anchors, bgRgb, accentRgb, secRgb, harmony, count, lightBg, customAnchors) {
-  var N = clampColorCount(count);
+  var N = clampColorCount(count === undefined || count === null ? 5 : count);
   var mode = HARMONY_STRATEGIES[harmony] ? harmony : "classic";
   var strategy = HARMONY_STRATEGIES[mode];
 
-  if (Array.isArray(customAnchors) && customAnchors.length >= 3) {
+  if (Array.isArray(customAnchors) && customAnchors.length >= 1) {
     var customRgb = [];
-    for (var ci = 0; ci < customAnchors.length; ci++) {
+    for (var ci = 0; ci < customAnchors.length && ci < COLOR_COUNT_MAX; ci++) {
       customRgb.push(parseHexRgb(normalizeHex(customAnchors[ci], "#7aa2f7")));
+    }
+    if (N === 1) {
+      return [rgbToHex(customRgb[0])];
+    }
+    if (customRgb.length === 1) {
+      var soloOut = [];
+      for (var k = 0; k < N; k++) soloOut.push(rgbToHex(customRgb[0]));
+      return soloOut;
     }
     return _interpolateWaypoints(customRgb, N, true);
   }
 
+  if (N === 1) {
+    return [rgbToHex(accentRgb)];
+  }
+
   if (strategy.sweepDeg > 0) {
     var accLch = rgbToOklch(accentRgb);
-    var spanDeg = mode === "spectrum"
-      ? 360
-      : Math.max(240, Math.min(340, 240 + (N - 5) * 0.42));
+    var spanDeg = mode === "spectrum" ? (360 * (N - 1) / N) : 240;
     var sweepStops = [];
     for (var i = 0; i < N; i++) {
       var u = N > 1 ? i / (N - 1) : 1;
@@ -1247,7 +1265,14 @@ function buildMultiStops(anchors, bgRgb, accentRgb, secRgb, harmony, count, ligh
 
   if (strategy.hueOffsets) {
     var waypoints = _buildStrategyWaypoints(anchors, accentRgb, secRgb, strategy, lightBg);
+    if (N === 2) {
+      return [rgbToHex(waypoints[0]), rgbToHex(accentRgb)];
+    }
     return _interpolateWaypoints(waypoints, N, true);
+  }
+
+  if (N === 2) {
+    return [rgbToHex(strategy.useSec ? secRgb : anchors[1]), rgbToHex(accentRgb)];
   }
 
   if (N === 5) {
@@ -1298,10 +1323,23 @@ function generateRandom10MHex(options) {
 
 function generateRandomSpectrumSpec(colorCount, options) {
   var opts = options && typeof options === "object" ? options : {};
-  var count = clampColorCount(colorCount || 5);
-  var harmony = (opts.harmony && opts.harmony !== "random" && HARMONY_MODES.indexOf(opts.harmony) !== -1)
-    ? opts.harmony
-    : HARMONY_MODES[Math.floor(Math.random() * HARMONY_MODES.length)];
+  var count = (opts.randomColorCount === true || colorCount === 0)
+    ? (1 + Math.floor(Math.random() * COLOR_COUNT_MAX))
+    : clampColorCount(colorCount === undefined || colorCount === null ? 5 : colorCount);
+
+  var harmony;
+  if (opts.harmony && opts.harmony !== "random" && HARMONY_MODES.indexOf(opts.harmony) !== -1) {
+    harmony = opts.harmony;
+  } else if (count === 1) {
+    var monoPool = ["classic", "neon", "subtle"];
+    harmony = monoPool[Math.floor(Math.random() * monoPool.length)];
+  } else if (count === 2) {
+    var dualPool = ["dualtone", "complementary", "quirky"];
+    harmony = dualPool[Math.floor(Math.random() * dualPool.length)];
+  } else {
+    var multiPool = ["mixture", "quirky", "triadic", "tetradic", "split", "analogous", "spectrum", "prism"];
+    harmony = multiPool[Math.floor(Math.random() * multiPool.length)];
+  }
 
   var bgHex;
   if (opts.lockBgHex && isValidHex(opts.lockBgHex)) {
@@ -1355,7 +1393,25 @@ function generateRandomSpectrumSpec(colorCount, options) {
     secondaryHex = oklchToHex(secL, secC, secH);
   }
 
-  var spec = generatePaletteFromColors(bgHex, accentHex, secondaryHex, harmony, count);
+  var customAnchors = null;
+  if ((harmony === "quirky" || harmony === "mixture") && count >= 2 && !opts.lockSecondaryHex) {
+    var baseAccLch = hexToOklch(accentHex);
+    var jumpTable = harmony === "quirky" ? [137, 278, 52, 219] : [110, 210, 45, 305];
+    customAnchors = [secondaryHex, accentHex];
+    for (var ai = 2; ai < count; ai++) {
+      var jump = jumpTable[(ai - 1) % jumpTable.length] + (Math.random() - 0.5) * 34;
+      var ah = ((baseAccLch.h + jump) % 360 + 360) % 360;
+      var al = lightBg
+        ? clamp(0.32 + Math.random() * 0.24, 0.24, 0.64)
+        : clamp(0.56 + Math.random() * 0.28, 0.48, 0.86);
+      var aMaxC = _maxSrgbChroma(al, ah);
+      var ac = clamp(0.12 + Math.random() * Math.max(0.04, aMaxC - 0.12), 0.05, aMaxC * 0.94);
+      customAnchors.push(oklchToHex(al, ac, ah));
+    }
+    customAnchors = customAnchors.slice(0, count);
+  }
+
+  var spec = generatePaletteFromColors(bgHex, accentHex, secondaryHex, harmony, count, customAnchors);
   spec.contrast = wcagContrastRatio(bgHex, spec.lit);
   spec.oklchLabel = perceptualColorName(accentHex);
   return spec;
@@ -1366,6 +1422,7 @@ function generateRandomMixtureSpec(colorCount, options) {
   return generateRandomSpectrumSpec(colorCount, {
     harmony: opts.harmony || "random",
     bgMode: opts.bgMode,
+    randomColorCount: opts.randomColorCount,
     lockBgHex: opts.lockBgHex,
     lockAccentHex: opts.lockAccentHex,
     lockSecondaryHex: opts.lockSecondaryHex
@@ -1374,8 +1431,9 @@ function generateRandomMixtureSpec(colorCount, options) {
 
 function generateRandomChooserBatch(batchSize, colorCount, options) {
   var n = clamp(Math.round(Number(batchSize) || 12), 1, 48);
-  var count = clampColorCount(colorCount || 5);
   var opts = options && typeof options === "object" ? options : {};
+  var useRandomCount = opts.randomColorCount === true || colorCount === 0;
+  var fixedCount = clampColorCount(colorCount === undefined || colorCount === null ? 5 : colorCount);
   var batch = [];
   var baseHue = Math.random() * 360;
   var usedNames = {};
@@ -1383,9 +1441,10 @@ function generateRandomChooserBatch(batchSize, colorCount, options) {
 
   for (var i = 0; i < n; i++) {
     var hueHint = (baseHue + i * (360 / n)) % 360;
-    var spec = generateRandomSpectrumSpec(count, {
+    var spec = generateRandomSpectrumSpec(useRandomCount ? 0 : fixedCount, {
       harmony: opts.harmony || "random",
       bgMode: opts.bgMode || "any",
+      randomColorCount: useRandomCount,
       lockBgHex: opts.lockBgHex,
       lockAccentHex: opts.lockAccentHex,
       lockSecondaryHex: opts.lockSecondaryHex,
@@ -1397,10 +1456,20 @@ function generateRandomChooserBatch(batchSize, colorCount, options) {
     if (usedNames[title]) title = title + " #" + (i + 1);
     usedNames[title] = true;
 
-    var cat = (spec.harmony === "spectrum" || spec.harmony === "complementary" || spec.harmony === "split"
-      || spec.harmony === "triadic" || spec.harmony === "tetradic" || spec.harmony === "analogous")
-      ? "spectrum"
-      : (spec.harmony === "prism" ? "prism" : (spec.harmony === "dualtone" || spec.harmony === "mixture" ? "dualtone" : "neon"));
+    var cat;
+    if (spec.colorCount === 1) {
+      cat = "mono";
+    } else if (spec.harmony === "quirky") {
+      cat = "quirky";
+    } else if (spec.harmony === "dualtone" || spec.colorCount === 2) {
+      cat = "dualtone";
+    } else if (spec.harmony === "subtle") {
+      cat = "pastel";
+    } else if (spec.harmony === "neon" || spec.harmony === "classic") {
+      cat = "neon";
+    } else {
+      cat = "mixed";
+    }
 
     batch.push({
       id: "rnd-" + stamp + "-" + i,
@@ -1417,6 +1486,7 @@ function generateRandomChooserBatch(batchSize, colorCount, options) {
       secondaryHex: spec.secondaryHex,
       harmony: spec.harmony,
       colorCount: spec.colorCount,
+      customAnchors: spec.customAnchors || null,
       stops: spec.stops,
       contrast: spec.contrast,
       oklchLabel: spec.oklchLabel
@@ -1428,7 +1498,7 @@ function generateRandomChooserBatch(batchSize, colorCount, options) {
 function generatePaletteFromColors(bgHex, accentHex, secondaryHex, harmonyMode, colorCount, customAnchors) {
   var mode = HARMONY_MODES.indexOf(harmonyMode) !== -1 ? harmonyMode : "classic";
   var strategy = HARMONY_STRATEGIES[mode];
-  var count = clampColorCount(colorCount);
+  var count = clampColorCount(colorCount === undefined || colorCount === null ? 5 : colorCount);
   var bgRgb = parseHexRgb(normalizeHex(bgHex, "#000000"));
   var litRgb = parseHexRgb(normalizeHex(accentHex, "#7aa2f7"));
   var secRgb = parseHexRgb(normalizeHex(secondaryHex, accentHex || "#0db9d7"));
@@ -1462,7 +1532,7 @@ function generatePaletteFromColors(bgHex, accentHex, secondaryHex, harmonyMode, 
     secondaryHex: rgbToHex(secRgb),
     harmony: mode,
     colorCount: count,
-    customAnchors: Array.isArray(customAnchors) ? customAnchors.slice(0, 6) : null,
+    customAnchors: Array.isArray(customAnchors) ? customAnchors.slice(0, COLOR_COUNT_MAX) : null,
     stops: stops
   };
 }
@@ -1470,16 +1540,18 @@ function generatePaletteFromColors(bgHex, accentHex, secondaryHex, harmonyMode, 
 function buildPaletteObject(spec, errorColor) {
   var bg = parseHexRgb(spec.bg || spec.bgHex || "#000000");
   var bgHexNorm = rgbToHex(bg);
-  var count = clampColorCount(spec.colorCount || (Array.isArray(spec.stops) ? spec.stops.length : 5));
+  var rawCount = spec.colorCount || (Array.isArray(spec.stops) && spec.stops.length > 0 ? spec.stops.length : 5);
+  var count = clampColorCount(rawCount);
+  var harm = HARMONY_MODES.indexOf(spec.harmony) !== -1 ? spec.harmony : "classic";
   var stopsHex = null;
 
-  if (Array.isArray(spec.stops) && spec.stops.length >= 5) {
+  if (Array.isArray(spec.stops) && spec.stops.length >= 1) {
     stopsHex = [];
     for (var si = 0; si < spec.stops.length && si < COLOR_COUNT_MAX; si++) {
       stopsHex.push(normalizeHex(spec.stops[si], "#7aa2f7"));
     }
     count = stopsHex.length;
-  } else if (spec.bg && spec.dim && spec.mid && spec.lit && spec.hover && spec.crest && count === 5 && spec.harmony !== "prism" && spec.harmony !== "spectrum" && spec.harmony !== "triadic" && spec.harmony !== "tetradic" && spec.harmony !== "analogous" && spec.harmony !== "complementary" && spec.harmony !== "split") {
+  } else if (spec.bg && spec.dim && spec.mid && spec.lit && spec.hover && spec.crest && count === 5 && !isMultiStopHarmony(harm)) {
     stopsHex = [
       normalizeHex(spec.dim, "#222e52"),
       normalizeHex(spec.mid, "#4963a5"),
@@ -1492,7 +1564,7 @@ function buildPaletteObject(spec, errorColor) {
       spec.bgHex || bgHexNorm,
       spec.accentHex || spec.lit || "#7aa2f7",
       spec.secondaryHex || spec.mid || spec.accentHex || "#0db9d7",
-      spec.harmony || "classic",
+      harm,
       count,
       spec.customAnchors || null
     );
@@ -1534,9 +1606,9 @@ function buildPaletteObject(spec, errorColor) {
       bgHex: normalizeHex(spec.bgHex || summaryHexes[0], summaryHexes[0]),
       accentHex: normalizeHex(spec.accentHex || summaryHexes[3], summaryHexes[3]),
       secondaryHex: normalizeHex(spec.secondaryHex || summaryHexes[2], summaryHexes[2]),
-      harmony: spec.harmony || "classic",
+      harmony: harm,
       colorCount: stopsHex.length,
-      customAnchors: Array.isArray(spec.customAnchors) ? spec.customAnchors.slice(0, 6) : null,
+      customAnchors: Array.isArray(spec.customAnchors) ? spec.customAnchors.slice(0, COLOR_COUNT_MAX) : null,
       stops: stopsHex
     }
   };
@@ -1607,15 +1679,15 @@ function resolvePalette(themeName, bgColor, accentColor, fgColor, errorColor, ov
   return buildPaletteObject(spec, errorColor);
 }
 
-function buildVariationEntry(id, name, category, bgHex, accentHex, secondaryHex, harmony, colorCount) {
-  var spec = generatePaletteFromColors(bgHex, accentHex, secondaryHex || accentHex, harmony || "classic", colorCount || 5);
+function buildVariationEntry(id, name, category, bgHex, accentHex, secondaryHex, harmony, colorCount, customAnchors) {
+  var spec = generatePaletteFromColors(bgHex, accentHex, secondaryHex || accentHex, harmony || "classic", colorCount || 5, customAnchors || null);
   spec.id = id;
   spec.name = name;
   spec.category = category;
   return spec;
 }
 
-var VARIATION_CATEGORIES = ["all", "neon", "dualtone", "prism", "spectrum", "atmospheric", "classics", "pastel"];
+var VARIATION_CATEGORIES = ["all", "mixed", "mono", "dualtone", "quirky", "neon", "pastel", "classics"];
 
 function buildAllVariations() {
   var list = [];
@@ -1626,106 +1698,334 @@ function buildAllVariations() {
     list.push(entry);
   }
 
+  // 1. Core OMX Presets (1 mono + 3 dualtone + 10 neon = 14)
   for (var i = 0; i < OMX_COLOR_PRESETS.length; i++) {
     var p = OMX_COLOR_PRESETS[i];
+    var pCat = p.id === "monochrome" ? "mono" : (p.harmony === "dualtone" ? "dualtone" : "neon");
     pushEntry({
       id: p.id,
       name: p.name,
-      category: p.harmony === "dualtone" ? "dualtone" : "neon",
+      category: pCat,
       bg: p.bg, dim: p.dim, mid: p.mid, lit: p.lit, hover: p.hover, crest: p.crest,
       bgHex: p.bgHex, accentHex: p.accentHex, secondaryHex: p.secondaryHex, harmony: p.harmony,
-      colorCount: 5
+      colorCount: 5,
+      stops: [p.dim, p.mid, p.lit, p.hover, p.crest]
     });
   }
 
+  // 2. Neon (20 more + 10 above = 30 total)
   var neons = [
-    ["laser-lime", "Laser Lime", "#000000", "#a6ff00"],
-    ["hyper-pink", "Hyper Pink", "#000000", "#ff2a85"],
-    ["plasma-orange", "Plasma Orange", "#000000", "#ff6b1a"],
-    ["ultraviolet", "Ultraviolet", "#000000", "#9d4edd"],
-    ["deep-aqua", "Deep Aqua", "#000000", "#00e5ff"],
-    ["acid-yellow", "Acid Yellow", "#000000", "#ffe600"],
-    ["electric-indigo", "Electric Indigo", "#000000", "#5e60ce"],
-    ["scarlet-spark", "Scarlet Spark", "#000000", "#ff334b"],
-    ["ice-sapphire", "Ice Sapphire", "#000000", "#38b6ff"],
-    ["glacier-teal", "Glacier Teal", "#000000", "#14f1d9"],
-    ["toxic-chartreuse", "Toxic Chartreuse", "#000000", "#70ff00"],
-    ["magenta-flare", "Magenta Flare", "#000000", "#ff3df0"],
-    ["solar-gold", "Solar Gold", "#000000", "#ffb703"],
-    ["ion-cobalt", "Ion Cobalt", "#000000", "#2979ff"],
-    ["neon-coral", "Neon Coral", "#000000", "#ff5e6c"],
-    ["mint-pulse", "Mint Pulse", "#000000", "#00f5a0"],
-    ["orchid-glow", "Orchid Glow", "#000000", "#d946ef"],
-    ["cerulean-ray", "Cerulean Ray", "#000000", "#0ea5e9"],
-    ["ruby-laser", "Ruby Laser", "#000000", "#f43f5e"],
-    ["amber-spark", "Amber Spark", "#000000", "#f59e0b"],
-    ["lime-volt", "Lime Volt", "#000000", "#84cc16"],
-    ["cyan-laser", "Cyan Laser", "#000000", "#06b6d4"]
+    ["laser-lime", "Laser Lime", "#000000", "#a6ff00", 5],
+    ["hyper-pink", "Hyper Pink", "#000000", "#ff2a85", 5],
+    ["plasma-orange", "Plasma Orange", "#000000", "#ff6b1a", 5],
+    ["ultraviolet", "Ultraviolet", "#000000", "#9d4edd", 5],
+    ["deep-aqua", "Deep Aqua", "#000000", "#00e5ff", 5],
+    ["acid-yellow", "Acid Yellow", "#000000", "#ffe600", 4],
+    ["electric-indigo", "Electric Indigo", "#000000", "#5e60ce", 4],
+    ["scarlet-spark", "Scarlet Spark", "#000000", "#ff334b", 4],
+    ["ice-sapphire", "Ice Sapphire", "#000000", "#38b6ff", 4],
+    ["glacier-teal", "Glacier Teal", "#000000", "#14f1d9", 4],
+    ["toxic-chartreuse", "Toxic Chartreuse", "#000000", "#70ff00", 3],
+    ["magenta-flare", "Magenta Flare", "#000000", "#ff3df0", 3],
+    ["solar-gold", "Solar Gold", "#000000", "#ffb703", 3],
+    ["ion-cobalt", "Ion Cobalt", "#000000", "#2979ff", 3],
+    ["neon-coral", "Neon Coral", "#000000", "#ff5e6c", 3],
+    ["mint-pulse", "Mint Pulse", "#000000", "#00f5a0", 5],
+    ["orchid-glow", "Orchid Glow", "#000000", "#d946ef", 5],
+    ["cerulean-ray", "Cerulean Ray", "#000000", "#0ea5e9", 4],
+    ["ruby-laser", "Ruby Laser", "#000000", "#f43f5e", 4],
+    ["amber-spark", "Amber Spark", "#000000", "#f59e0b", 3]
   ];
   for (var n = 0; n < neons.length; n++) {
-    pushEntry(buildVariationEntry(neons[n][0], neons[n][1], "neon", neons[n][2], neons[n][3], neons[n][3], "neon", 5));
+    pushEntry(buildVariationEntry(neons[n][0], neons[n][1], "neon", neons[n][2], neons[n][3], neons[n][3], "neon", neons[n][4]));
   }
 
+  // 3. Mono (17 crafted + 72 systematic + 1 above = 90 total)
+  var craftedMonos = [
+    ["mono-phosphor-crt-1c", "Phosphor CRT 1c", "#000000", "#39ff14", "#39ff14", "neon", 1],
+    ["mono-amber-terminal-1c", "Amber Terminal 1c", "#070400", "#ffb000", "#ffb000", "classic", 1],
+    ["mono-obsidian-chalk-1c", "Obsidian Chalk 1c", "#000000", "#f5f5f5", "#f5f5f5", "classic", 1],
+    ["mono-paper-ink-1c", "Paper Ink 1c", "#f4f1ea", "#18181b", "#18181b", "classic", 1],
+    ["mono-green-screen-1c", "Green Screen 1c", "#000802", "#00e676", "#00e676", "neon", 1],
+    ["mono-red-darkroom-1c", "Red Darkroom 1c", "#090000", "#ff2a3c", "#ff2a3c", "neon", 1],
+    ["mono-cobalt-scope-1c", "Cobalt Scope 1c", "#00040c", "#4d88ff", "#4d88ff", "neon", 1],
+    ["mono-laser-cyan-1c", "Laser Cyan 1c", "#000000", "#00f0ff", "#00f0ff", "neon", 1],
+    ["mono-pure-magenta-1c", "Pure Magenta 1c", "#000000", "#ff2ed1", "#ff2ed1", "neon", 1],
+    ["mono-blueprint-2c", "Blueprint 2c", "#071738", "#e6f1ff", "#4da3ff", "classic", 2],
+    ["mono-eink-warm-2c", "E-Ink Warm 2c", "#efe9dc", "#23201b", "#6b6356", "subtle", 2],
+    ["mono-graphite-wire-2c", "Graphite Wire 2c", "#0c0d10", "#cbd5e1", "#64748b", "classic", 2],
+    ["mono-vanta-ivory-2c", "Vanta Ivory 2c", "#000000", "#fafaf9", "#78716c", "subtle", 2],
+    ["mono-ultraviolet-ink-3c", "Ultraviolet Ink 3c", "#05020c", "#c084fc", "#7e22ce", "classic", 3],
+    ["mono-ice-monolith-3c", "Ice Monolith 3c", "#02080d", "#a5f3fc", "#0891b2", "classic", 3],
+    ["mono-sepia-microfilm-3c", "Sepia Microfilm 3c", "#120d08", "#e7cba9", "#8d6e4e", "subtle", 3],
+    ["mono-studio-slate-4c", "Studio Slate 4c", "#090b0f", "#94a3b8", "#475569", "classic", 4]
+  ];
+  for (var cm = 0; cm < craftedMonos.length; cm++) {
+    var m = craftedMonos[cm];
+    pushEntry(buildVariationEntry(m[0], m[1], "mono", m[2], m[3], m[4], m[5], m[6]));
+  }
+
+  var monoHues = [
+    [0, "Ruby"], [15, "Vermilion"], [30, "Amber"], [45, "Gold"],
+    [60, "Citrine"], [75, "Chartreuse"], [95, "Lime"], [115, "Clover"],
+    [135, "Emerald"], [155, "Mint"], [175, "Aqua"], [190, "Cyan"],
+    [205, "Cerulean"], [220, "Azure"], [235, "Cobalt"], [250, "Indigo"],
+    [268, "Violet"], [285, "Amethyst"], [302, "Orchid"], [318, "Magenta"],
+    [332, "Rose"], [348, "Crimson"], [210, "Steel"], [42, "Ochre"]
+  ];
+  var monoFinishes = [
+    { key: "1c", label: "1c OLED",  bgMode: "black",  harm: "neon",    count: 1, l: 0.74, c: 0.21 },
+    { key: "2c", label: "2c Wire",  bgMode: "tinted", harm: "classic", count: 2, l: 0.70, c: 0.16 },
+    { key: "3c", label: "3c Stack", bgMode: "deep",   harm: "subtle",  count: 3, l: 0.68, c: 0.13 }
+  ];
+  for (var mh = 0; mh < monoHues.length; mh++) {
+    var mDeg = monoHues[mh][0];
+    var mName = monoHues[mh][1];
+    for (var mf = 0; mf < monoFinishes.length; mf++) {
+      var mFin = monoFinishes[mf];
+      var mBg = mFin.bgMode === "black"
+        ? "#000000"
+        : (mFin.bgMode === "tinted" ? oklchToHex(0.03, 0.015, mDeg) : oklchToHex(0.06, 0.025, mDeg));
+      var mC = Math.min(mFin.c, _maxSrgbChroma(mFin.l, mDeg) * 0.94);
+      var mAcc = oklchToHex(mFin.l, mC, mDeg);
+      pushEntry(buildVariationEntry(
+        "mono-" + mName.toLowerCase() + "-" + mFin.key,
+        mName + " " + mFin.label,
+        "mono",
+        mBg,
+        mAcc,
+        mAcc,
+        mFin.harm,
+        mFin.count
+      ));
+    }
+  }
+
+  // 4. Dualtone (33 crafted + 69 systematic + 3 above = 105 total)
   var duals = [
-    ["cyber-lagoon", "Cyber Lagoon", "#000000", "#00f5d4", "#7b2cbf"],
-    ["vaporwave-dusk", "Vaporwave Dusk", "#07020c", "#ff70a6", "#00bbf9"],
-    ["cotton-candy", "Cotton Candy", "#05040a", "#ff85a1", "#6ec6ff"],
-    ["emerald-gold", "Emerald Gold", "#000000", "#38b000", "#ffb703"],
-    ["berry-indigo", "Berry Indigo", "#04030c", "#f72585", "#4361ee"],
-    ["miami-vice", "Miami Vice", "#000000", "#00f0ff", "#ff2a85"],
-    ["midnight-rose", "Midnight Rose", "#080307", "#ff4d6d", "#7209b7"],
-    ["bioluminescent", "Bioluminescent", "#01080c", "#00f5a0", "#00d9f5"],
-    ["peach-berry", "Peach Berry", "#080406", "#ff9e64", "#c77dff"],
-    ["ocean-amethyst", "Ocean Amethyst", "#02060d", "#4cc9f0", "#9d4edd"],
-    ["copper-teal", "Copper Teal", "#050708", "#ff9f1c", "#2ec4b6"],
-    ["lava-violet", "Lava Violet", "#070204", "#ff5400", "#9d4edd"],
-    ["frost-flame", "Frost Flame", "#03050a", "#38bdf8", "#fb7185"],
-    ["orchid-mint", "Orchid Mint", "#030706", "#e879f9", "#34d399"],
-    ["amber-cobalt", "Amber Cobalt", "#02040a", "#fbbf24", "#3b82f6"],
-    ["ruby-cyan", "Ruby Cyan", "#060205", "#fb7185", "#22d3ee"],
-    ["jade-tangerine", "Jade Tangerine", "#020705", "#34d399", "#fb923c"],
-    ["twilight-plum", "Twilight Plum", "#06030a", "#c084fc", "#f472b6"],
-    ["prism-blue", "Prism Blue", "#000000", "#60a5fa", "#a78bfa"],
-    ["neon-watermelon", "Neon Watermelon", "#040204", "#ff4d6d", "#4ade80"],
-    ["astral-teal", "Astral Teal", "#02060a", "#2dd4bf", "#818cf8"],
-    ["crimson-gold", "Crimson Gold", "#080203", "#ef4444", "#f59e0b"],
-    ["sky-coral", "Sky Coral", "#02050a", "#38bdf8", "#f97316"],
-    ["magenta-gold", "Magenta Gold", "#060208", "#e879f9", "#facc15"]
+    ["wasabi-berry-2c", "Wasabi & Berry 2c", "#050804", "#9be564", "#ff4d8d", 2],
+    ["cobalt-marigold-2c", "Cobalt & Marigold 2c", "#020510", "#3b82f6", "#ffb703", 2],
+    ["infrared-ice-2c", "Infrared & Ice 2c", "#080205", "#ff2a5f", "#72efdd", 2],
+    ["cactus-bubblegum-2c", "Cactus & Bubblegum 2c", "#040805", "#4ade80", "#ff77b7", 2],
+    ["tangerine-navy-2c", "Tangerine & Navy 2c", "#030712", "#fb923c", "#60a5fa", 2],
+    ["mint-espresso-2c", "Mint & Espresso 2c", "#100a07", "#5eead4", "#d97706", 2],
+    ["lime-plum-2c", "Lime & Plum 2c", "#08030d", "#a3e635", "#c084fc", 2],
+    ["coral-slate-2c", "Coral & Slate 2c", "#090c10", "#fb7185", "#94a3b8", 2],
+    ["gold-aubergine-2c", "Gold & Aubergine 2c", "#0c0410", "#facc15", "#a855f7", 2],
+    ["cyber-lagoon", "Cyber Lagoon", "#000000", "#00f5d4", "#7b2cbf", 3],
+    ["vaporwave-dusk", "Vaporwave Dusk", "#07020c", "#ff70a6", "#00bbf9", 4],
+    ["cotton-candy", "Cotton Candy", "#05040a", "#ff85a1", "#6ec6ff", 3],
+    ["emerald-gold", "Emerald Gold", "#000000", "#38b000", "#ffb703", 2],
+    ["berry-indigo", "Berry Indigo", "#04030c", "#f72585", "#4361ee", 4],
+    ["miami-vice", "Miami Vice", "#000000", "#00f0ff", "#ff2a85", 2],
+    ["midnight-rose", "Midnight Rose", "#080307", "#ff4d6d", "#7209b7", 5],
+    ["bioluminescent", "Bioluminescent", "#01080c", "#00f5a0", "#00d9f5", 3],
+    ["peach-berry", "Peach Berry", "#080406", "#ff9e64", "#c77dff", 4],
+    ["ocean-amethyst", "Ocean Amethyst", "#02060d", "#4cc9f0", "#9d4edd", 5],
+    ["copper-teal", "Copper Teal", "#050708", "#ff9f1c", "#2ec4b6", 2],
+    ["lava-violet", "Lava Violet", "#070204", "#ff5400", "#9d4edd", 3],
+    ["frost-flame", "Frost Flame", "#03050a", "#38bdf8", "#fb7185", 2],
+    ["orchid-mint", "Orchid Mint", "#030706", "#e879f9", "#34d399", 3],
+    ["amber-cobalt", "Amber Cobalt", "#02040a", "#fbbf24", "#3b82f6", 4],
+    ["ruby-cyan", "Ruby Cyan", "#060205", "#fb7185", "#22d3ee", 2],
+    ["jade-tangerine", "Jade Tangerine", "#020705", "#34d399", "#fb923c", 3],
+    ["twilight-plum", "Twilight Plum", "#06030a", "#c084fc", "#f472b6", 5],
+    ["prism-blue", "Prism Blue", "#000000", "#60a5fa", "#a78bfa", 4],
+    ["neon-watermelon", "Neon Watermelon", "#040204", "#ff4d6d", "#4ade80", 2],
+    ["astral-teal", "Astral Teal", "#02060a", "#2dd4bf", "#818cf8", 3],
+    ["crimson-gold", "Crimson Gold", "#080203", "#ef4444", "#f59e0b", 4],
+    ["sky-coral", "Sky Coral", "#02050a", "#38bdf8", "#f97316", 2],
+    ["magenta-gold", "Magenta Gold", "#060208", "#e879f9", "#facc15", 5]
   ];
   for (var d = 0; d < duals.length; d++) {
-    pushEntry(buildVariationEntry(duals[d][0], duals[d][1], "dualtone", duals[d][2], duals[d][3], duals[d][4], "dualtone", 5));
+    pushEntry(buildVariationEntry(duals[d][0], duals[d][1], "dualtone", duals[d][2], duals[d][3], duals[d][4], "dualtone", duals[d][5]));
   }
 
-  var atmos = [
-    ["midnight-navy", "Midnight Navy", "#040814", "#6b93ff", "#1e3a8a"],
-    ["abyssal-violet", "Abyssal Violet", "#0a0414", "#b794f4", "#553c9a"],
-    ["deep-forest", "Deep Forest", "#040c08", "#68d391", "#276749"],
-    ["obsidian-ember", "Obsidian Ember", "#0c0604", "#f6ad55", "#9c4221"],
-    ["smoked-sapphire", "Smoked Sapphire", "#070b14", "#63b3ed", "#2b6cb0"],
-    ["charcoal-rose", "Charcoal Rose", "#10080c", "#f687b3", "#97266d"],
-    ["velvet-plum", "Velvet Plum", "#0d0610", "#d53f8c", "#702459"],
-    ["pine-shadow", "Pine Shadow", "#06100d", "#4fd1c5", "#234e52"],
-    ["bronze-dusk", "Bronze Dusk", "#0e0a06", "#d69e2e", "#744210"],
-    ["slate-cyan", "Slate Cyan", "#080f14", "#76e4f7", "#0987a0"],
-    ["graphite-mint", "Graphite Mint", "#0a0e0d", "#81e6d9", "#2c7a7b"],
-    ["storm-indigo", "Storm Indigo", "#080914", "#a3bffa", "#4c51bf"],
-    ["espresso-gold", "Espresso Gold", "#100b07", "#ecc94b", "#975a16"],
-    ["blood-moon", "Blood Moon", "#0e0305", "#fc8181", "#9b2c2c"],
-    ["deep-sea", "Deep Sea", "#030b12", "#38bdf8", "#0369a1"],
-    ["nordic-dusk", "Nordic Dusk", "#0c1118", "#93c5fd", "#475569"],
-    ["mossy-stone", "Mossy Stone", "#0b0e09", "#a3e635", "#4d7c0f"],
-    ["wine-velvet", "Wine Velvet", "#12060b", "#fda4af", "#9f1239"],
-    ["void-tungsten", "Void Tungsten", "#0b0a09", "#cbd5e1", "#64748b"],
-    ["ink-cobalt", "Ink Cobalt", "#050914", "#7dd3fc", "#1d4ed8"],
-    ["dark-olive", "Dark Olive", "#0b0d06", "#bef264", "#3f6212"],
-    ["nocturne-teal", "Nocturne Teal", "#050d0e", "#5eead4", "#0f766e"],
-    ["shadow-coral", "Shadow Coral", "#110808", "#fdba74", "#c2410c"],
-    ["carbon-steel", "Carbon Steel", "#0c0e12", "#94a3b8", "#475569"]
+  var dualAtlasHues = [
+    [5, "Scarlet"], [25, "Flame"], [42, "Honey"], [58, "Gold"], [76, "Lemon"],
+    [98, "Pistachio"], [120, "Lime"], [142, "Emerald"], [162, "Jade"], [178, "Mint"],
+    [194, "Cyan"], [210, "Sky"], [226, "Azure"], [242, "Cobalt"], [260, "Indigo"],
+    [276, "Violet"], [292, "Amethyst"], [308, "Orchid"], [322, "Magenta"], [336, "Fuchsia"],
+    [350, "Rose"], [14, "Terracotta"], [185, "Glacier"]
   ];
-  for (var a = 0; a < atmos.length; a++) {
-    pushEntry(buildVariationEntry(atmos[a][0], atmos[a][1], "atmospheric", atmos[a][2], atmos[a][3], atmos[a][4], "classic", 5));
+  var dualPairings = [
+    { key: "2c", label: "2c Split", offset: 150, count: 2, harm: "dualtone", bgBlack: true },
+    { key: "3c", label: "3c Dual",  offset: 115, count: 3, harm: "dualtone", bgBlack: false },
+    { key: "4c", label: "4c Clash", offset: 185, count: 4, harm: "complementary", bgBlack: true }
+  ];
+  for (var da = 0; da < dualAtlasHues.length; da++) {
+    var dHue = dualAtlasHues[da][0];
+    var dLabel = dualAtlasHues[da][1];
+    for (var dp = 0; dp < dualPairings.length; dp++) {
+      var dPair = dualPairings[dp];
+      var dBg = dPair.bgBlack ? "#000000" : oklchToHex(0.04, 0.018, dHue);
+      var dAcc = oklchToHex(0.73, Math.min(0.21, _maxSrgbChroma(0.73, dHue) * 0.92), dHue);
+      var dSecHue = (dHue + dPair.offset) % 360;
+      var dSec = oklchToHex(0.70, Math.min(0.20, _maxSrgbChroma(0.70, dSecHue) * 0.92), dSecHue);
+      pushEntry(buildVariationEntry(
+        "dual-" + dLabel.toLowerCase() + "-" + dPair.key,
+        dLabel + " " + dPair.label,
+        "dualtone",
+        dBg,
+        dAcc,
+        dSec,
+        dPair.harm,
+        dPair.count
+      ));
+    }
   }
 
+  // 5. Mixed (25 crafted + 90 systematic = 115 total)
+  var craftedMixed = [
+    ["bauhaus-primary-4c", "Bauhaus Primary 4c", "#0a0b0e", "#e63946", "#ffb703", "tetradic", 4, ["#e63946", "#ffb703", "#3a86ff", "#f1faee"]],
+    ["riso-print-4c", "Riso Print 4c", "#110f14", "#ff48b0", "#0078bf", "tetradic", 4, ["#ff48b0", "#00a95c", "#0078bf", "#ffe800"]],
+    ["cyber-bazaar-5c", "Cyber Bazaar 5c", "#030208", "#9b5de5", "#00f5d4", "spectrum", 5, ["#00f5d4", "#00bbf9", "#9b5de5", "#f15bb5", "#fee440"]],
+    ["citrus-soda-3c", "Citrus Soda 3c", "#080602", "#ffbd00", "#ff5400", "triadic", 3, ["#ff5400", "#ffbd00", "#8ac926"]],
+    ["thermal-cam-5c", "Thermal Cam 5c", "#05010a", "#f72585", "#7209b7", "mixture", 5, ["#3a0ca3", "#7209b7", "#f72585", "#ff9e00", "#fff3b0"]],
+    ["memphis-88-4c", "Memphis 88 4c", "#090810", "#ff6b6b", "#4ecdc4", "tetradic", 4, ["#ff6b6b", "#4ecdc4", "#ffe66d", "#c77dff"]],
+    ["nordic-fjord-4c", "Nordic Fjord 4c", "#040910", "#60a5fa", "#2dd4bf", "analogous", 4, ["#1d4ed8", "#38bdf8", "#2dd4bf", "#e0f2fe"]],
+    ["terracotta-coast-4c", "Terracotta Coast 4c", "#100805", "#fb923c", "#22d3ee", "split", 4, ["#ea580c", "#fbbf24", "#22d3ee", "#fef3c7"]],
+    ["kyoto-autumn-5c", "Kyoto Autumn 5c", "#0e0605", "#f97316", "#dc2626", "analogous", 5, ["#991b1b", "#ea580c", "#f59e0b", "#84cc16", "#fef08a"]],
+    ["synth-arcade-5c", "Synth Arcade 5c", "#04010c", "#ff2a85", "#00f0ff", "prism", 5, ["#7b2cbf", "#ff2a85", "#00f0ff", "#ffe600", "#ffffff"]],
+    ["botanical-print-3c", "Botanical Print 3c", "#040a05", "#4ade80", "#facc15", "analogous", 3, ["#15803d", "#4ade80", "#fde047"]],
+    ["oceanic-reef-4c", "Oceanic Reef 4c", "#01080d", "#06b6d4", "#fb7185", "split", 4, ["#0284c7", "#2dd4bf", "#fb7185", "#fde047"]],
+    ["espresso-tonic-3c", "Espresso Tonic 3c", "#100a06", "#f59e0b", "#22d3ee", "split", 3, ["#d97706", "#fef08a", "#38bdf8"]],
+    ["desert-mirage-4c", "Desert Mirage 4c", "#120906", "#fb7185", "#f59e0b", "analogous", 4, ["#be123c", "#f97316", "#fbbf24", "#a78bfa"]],
+    ["prism-glass-5c", "Prism Glass 5c", "#000000", "#38bdf8", "#c084fc", "prism", 5, ["#38bdf8", "#818cf8", "#e879f9", "#fb7185", "#fde047"]],
+    ["candy-pop-4c", "Candy Pop 4c", "#0a040c", "#f472b6", "#38bdf8", "tetradic", 4, ["#f472b6", "#a78bfa", "#38bdf8", "#4ade80"]],
+    ["tokyo-alley-5c", "Tokyo Alley 5c", "#03040a", "#ff3b6b", "#00e5ff", "mixture", 5, ["#3b82f6", "#00e5ff", "#ff3b6b", "#ffb703", "#e2e8f0"]],
+    ["alpine-dawn-3c", "Alpine Dawn 3c", "#050812", "#93c5fd", "#fda4af", "analogous", 3, ["#60a5fa", "#c4b5fd", "#fda4af"]],
+    ["retro-hifi-4c", "Retro Hi-Fi 4c", "#0b0907", "#f59e0b", "#10b981", "triadic", 4, ["#ef4444", "#f59e0b", "#10b981", "#fef3c7"]],
+    ["mineral-lab-5c", "Mineral Lab 5c", "#04080a", "#2dd4bf", "#a78bfa", "spectrum", 5, ["#0ea5e9", "#2dd4bf", "#a3e635", "#a78bfa", "#f472b6"]],
+    ["tropical-fizz-3c", "Tropical Fizz 3c", "#040a08", "#00f5d4", "#ff9e00", "triadic", 3, ["#00f5d4", "#ff9e00", "#ff4d8d"]],
+    ["subway-tile-4c", "Subway Tile 4c", "#080a0e", "#3b82f6", "#facc15", "tetradic", 4, ["#ef4444", "#facc15", "#22c55e", "#3b82f6"]],
+    ["solar-flare-5c", "Solar Flare 5c", "#0a0302", "#ff6b1a", "#ffd166", "analogous", 5, ["#d90429", "#ff5400", "#ff9e00", "#ffd166", "#fff8d6"]],
+    ["jazz-club-3c", "Jazz Club 3c", "#0a060e", "#c084fc", "#f59e0b", "triadic", 3, ["#9333ea", "#f59e0b", "#38bdf8"]],
+    ["arcade-cabinet-4c", "Arcade Cabinet 4c", "#030208", "#00f0ff", "#ff2a85", "tetradic", 4, ["#00f0ff", "#39ff14", "#ffe600", "#ff2a85"]]
+  ];
+  for (var mx = 0; mx < craftedMixed.length; mx++) {
+    var mxe = craftedMixed[mx];
+    pushEntry(buildVariationEntry(mxe[0], mxe[1], "mixed", mxe[2], mxe[3], mxe[4], mxe[5], mxe[6], mxe[7]));
+  }
+
+  var mixedHues = [
+    [10,  "Coral"],     [32,  "Apricot"],   [54,  "Amber"],     [78,  "Citrine"],
+    [102, "Kiwi"],      [126, "Lime"],      [148, "Emerald"],   [168, "Jade"],
+    [186, "Mint"],      [204, "Cyan"],      [222, "Cerulean"],  [240, "Azure"],
+    [258, "Cobalt"],    [276, "Indigo"],    [294, "Violet"],    [312, "Orchid"],
+    [330, "Magenta"],   [348, "Crimson"]
+  ];
+  var mixedHarmonies = [
+    { key: "tri3",  label: "Triad 3c",     harm: "triadic",   offset: 120, count: 3 },
+    { key: "tet4",  label: "Tetrad 4c",    harm: "tetradic",  offset: 90,  count: 4 },
+    { key: "ana3",  label: "Analogous 3c", harm: "analogous", offset: 35,  count: 3 },
+    { key: "spl4",  label: "Split 4c",     harm: "split",     offset: 150, count: 4 },
+    { key: "spec5", label: "Spectrum 5c",  harm: "spectrum",  offset: 72,  count: 5 }
+  ];
+  for (var mhIdx = 0; mhIdx < mixedHues.length; mhIdx++) {
+    var mxHue = mixedHues[mhIdx][0];
+    var mxName = mixedHues[mhIdx][1];
+    for (var mhmIdx = 0; mhmIdx < mixedHarmonies.length; mhmIdx++) {
+      var mhm = mixedHarmonies[mhmIdx];
+      var mxBg = (mhIdx % 3 === 0) ? "#000000" : oklchToHex(0.04, 0.016, mxHue);
+      var mxAcc = oklchToHex(0.73, Math.min(0.22, _maxSrgbChroma(0.73, mxHue) * 0.92), mxHue);
+      var mxSecHue = (mxHue + mhm.offset) % 360;
+      var mxSec = oklchToHex(0.71, Math.min(0.21, _maxSrgbChroma(0.71, mxSecHue) * 0.92), mxSecHue);
+      pushEntry(buildVariationEntry(
+        "mix-" + mhm.key + "-" + mxName.toLowerCase(),
+        mxName + " " + mhm.label,
+        "mixed",
+        mxBg,
+        mxAcc,
+        mxSec,
+        mhm.harm,
+        mhm.count
+      ));
+    }
+  }
+
+  // 6. Quirky (33 crafted + 72 systematic = 105 total)
+  var craftedQuirky = [
+    ["pickle-neon-lilac", "Pickle & Neon Lilac", "#060904", "#70b73b", "#d98cff", "quirky", 2, ["#70b73b", "#d98cff"]],
+    ["gas-station-slushie", "Gas Station Slushie", "#04020a", "#00d4ff", "#ff2a85", "quirky", 3, ["#00d4ff", "#ff2a85", "#d9ff3b"]],
+    ["radioactive-avocado", "Radioactive Avocado", "#060802", "#a3ff12", "#4b6b19", "quirky", 3, ["#4b6b19", "#a3ff12", "#f6e58d"]],
+    ["vhs-tracking-glitch", "VHS Tracking Glitch", "#05030a", "#ff2e93", "#00f5ff", "quirky", 4, ["#00f5ff", "#ff2e93", "#ffe600", "#e2e8f0"]],
+    ["disco-mustard", "Disco Mustard", "#0a0702", "#d4a017", "#ff4fd8", "quirky", 3, ["#d4a017", "#ff4fd8", "#6ef3ff"]],
+    ["sour-gummy-worm", "Sour Gummy Worm", "#060208", "#39ff14", "#ff3399", "quirky", 4, ["#39ff14", "#ff3399", "#00e1ff", "#ff9900"]],
+    ["brutalist-concrete-lime", "Brutalist Concrete & Lime", "#121315", "#b8ff1a", "#8c9299", "quirky", 2, ["#8c9299", "#b8ff1a"]],
+    ["cursed-flamingo", "Cursed Flamingo", "#0c0409", "#ff6f91", "#845ec2", "quirky", 3, ["#ff6f91", "#845ec2", "#c4fcef"]],
+    ["matcha-espresso-soda", "Matcha Espresso Soda", "#0e0a06", "#88b04b", "#c68b59", "quirky", 3, ["#88b04b", "#c68b59", "#f4ecd8"]],
+    ["90s-bowling-carpet", "90s Bowling Carpet", "#070312", "#ec4899", "#06b6d4", "quirky", 5, ["#5b21b6", "#06b6d4", "#ec4899", "#facc15", "#22c55e"]],
+    ["alien-swamp-fizz", "Alien Swamp Fizz", "#030a06", "#a3e635", "#c026d3", "quirky", 4, ["#10b981", "#a3e635", "#c026d3", "#e9d5ff"]],
+    ["bubblegum-rust", "Bubblegum Rust", "#100605", "#ff77b7", "#c85a32", "quirky", 2, ["#ff77b7", "#c85a32"]],
+    ["cyberpunk-banana", "Cyberpunk Banana", "#060602", "#ffe135", "#00f0ff", "quirky", 3, ["#ffe135", "#00f0ff", "#ff2a6d"]],
+    ["laser-eggplant", "Laser Eggplant", "#080210", "#d946ef", "#5eead4", "quirky", 3, ["#6d28d9", "#d946ef", "#5eead4"]],
+    ["opal-beetroot", "Opal Beetroot", "#0d0308", "#f472b6", "#67e8f9", "quirky", 4, ["#9d174d", "#f472b6", "#67e8f9", "#fef3c7"]],
+    ["wasabi-watermelon", "Wasabi Watermelon", "#050904", "#fb7185", "#84cc16", "quirky", 3, ["#84cc16", "#fb7185", "#fde047"]],
+    ["nuclear-tangerine", "Nuclear Tangerine", "#0b0400", "#ff5500", "#bfff00", "quirky", 2, ["#ff5500", "#bfff00"]],
+    ["y2k-chrome-fizz", "Y2K Chrome Fizz", "#080b12", "#38bdf8", "#f472b6", "quirky", 4, ["#cbd5e1", "#38bdf8", "#f472b6", "#fef08a"]],
+    ["electric-pickle", "Electric Pickle", "#040802", "#65a30d", "#22d3ee", "quirky", 2, ["#65a30d", "#22d3ee"]],
+    ["spicy-yuzu", "Spicy Yuzu", "#0c0702", "#facc15", "#ef4444", "quirky", 3, ["#facc15", "#ef4444", "#fb923c"]],
+    ["glitch-peony", "Glitch Peony", "#0a0308", "#f43f5e", "#2dd4bf", "quirky", 4, ["#f43f5e", "#fda4af", "#2dd4bf", "#a78bfa"]],
+    ["disco-pickle-juice", "Disco Pickle Juice", "#050903", "#84cc16", "#f0abfc", "quirky", 3, ["#65a30d", "#bef264", "#f0abfc"]],
+    ["haunted-laundromat", "Haunted Laundromat", "#04080c", "#67e8f9", "#a78bfa", "quirky", 4, ["#38bdf8", "#67e8f9", "#a78bfa", "#fdf4ff"]],
+    ["vending-machine-glow", "Vending Machine Glow", "#03070a", "#00f5a0", "#ff5e6c", "quirky", 4, ["#00f5a0", "#38bdf8", "#ff5e6c", "#fde047"]],
+    ["tangerine-taxicab", "Tangerine Taxicab", "#090602", "#f59e0b", "#38bdf8", "quirky", 2, ["#ff7b00", "#fde047"]],
+    ["fizzy-beet-soda", "Fizzy Beet Soda", "#0e0207", "#fb7185", "#bef264", "quirky", 3, ["#be123c", "#fb7185", "#bef264"]],
+    ["mossy-arcade-carpet", "Mossy Arcade Carpet", "#040905", "#4ade80", "#f472b6", "quirky", 5, ["#16a34a", "#a3e635", "#22d3ee", "#f472b6", "#facc15"]],
+    ["neon-pickleball", "Neon Pickleball", "#050902", "#d9ff00", "#00e5ff", "quirky", 3, ["#d9ff00", "#00e5ff", "#ff4da6"]],
+    ["retro-motel-pool", "Retro Motel Pool", "#020b0d", "#22d3ee", "#fb923c", "quirky", 4, ["#06b6d4", "#67e8f9", "#fb923c", "#fef08a"]],
+    ["astro-nacho-cheese", "Astro Nacho Cheese", "#0b0601", "#ffb703", "#8b5cf6", "quirky", 3, ["#ff9500", "#ffe066", "#8b5cf6"]],
+    ["seltzer-sriracha", "Seltzer & Sriracha", "#0a0404", "#ef4444", "#bae6fd", "quirky", 2, ["#ef4444", "#bae6fd"]],
+    ["cosmic-tofu", "Cosmic Tofu", "#08070d", "#fef3c7", "#a855f7", "quirky", 4, ["#a855f7", "#38bdf8", "#86efac", "#fef3c7"]],
+    ["pigeon-hologram", "Pigeon Hologram", "#07080c", "#94a3b8", "#34d399", "quirky", 5, ["#94a3b8", "#34d399", "#e879f9", "#38bdf8", "#f1f5f9"]]
+  ];
+  for (var q = 0; q < craftedQuirky.length; q++) {
+    var qe = craftedQuirky[q];
+    pushEntry(buildVariationEntry(qe[0], qe[1], "quirky", qe[2], qe[3], qe[4], qe[5], qe[6], qe[7]));
+  }
+
+  var quirkySeeds = [
+    [8,   "Radish"],   [22,  "Papaya"],   [36,  "Cheddar"],  [50,  "Mustard"],
+    [66,  "Yuzu"],     [82,  "Wasabi"],   [98,  "Pickle"],   [114, "Celery"],
+    [130, "Frog"],     [148, "Algae"],    [164, "Slushie"],  [180, "Baja"],
+    [196, "Fizz"],     [212, "Seltzer"],  [228, "Denim"],    [244, "Taffy"],
+    [260, "Grape"],    [276, "Eggplant"], [292, "Beet"],     [308, "Bubblegum"],
+    [324, "Flamingo"], [338, "Hibiscus"], [350, "Guava"],    [172, "Uranium"]
+  ];
+  var quirkyVariants = [
+    { key: "2c", label: "Zing 2c",  jumps: [137],           count: 2 },
+    { key: "3c", label: "Clash 3c", jumps: [137, 278],      count: 3 },
+    { key: "4c", label: "Chaos 4c", jumps: [137, 278, 52],  count: 4 }
+  ];
+  for (var qs = 0; qs < quirkySeeds.length; qs++) {
+    var qHue = quirkySeeds[qs][0];
+    var qName = quirkySeeds[qs][1];
+    for (var qv = 0; qv < quirkyVariants.length; qv++) {
+      var qVar = quirkyVariants[qv];
+      var qBg = (qs % 2 === 0) ? "#000000" : oklchToHex(0.05, 0.022, (qHue + 180) % 360);
+      var qAcc = oklchToHex(0.75, Math.min(0.22, _maxSrgbChroma(0.75, qHue) * 0.92), qHue);
+      var qAnchors = [qAcc];
+      for (var qj = 0; qj < qVar.jumps.length; qj++) {
+        var jHue = (qHue + qVar.jumps[qj]) % 360;
+        var jL = 0.66 + (qj % 2) * 0.12;
+        qAnchors.push(oklchToHex(jL, Math.min(0.21, _maxSrgbChroma(jL, jHue) * 0.92), jHue));
+      }
+      pushEntry(buildVariationEntry(
+        "quirky-" + qName.toLowerCase() + "-" + qVar.key,
+        qName + " " + qVar.label,
+        "quirky",
+        qBg,
+        qAcc,
+        qAnchors[1] || qAcc,
+        "quirky",
+        qVar.count,
+        qAnchors
+      ));
+    }
+  }
+
+  // 7. Classics (23 THEME_PALETTES + 5 extra = 28 total)
   var themeKeys = Object.keys(THEME_PALETTES);
   for (var t = 0; t < themeKeys.length; t++) {
     var k = themeKeys[t];
@@ -1737,7 +2037,8 @@ function buildAllVariations() {
       category: "classics",
       bg: tp.bg, dim: tp.dim, mid: tp.mid, lit: tp.lit, hover: tp.hover, crest: tp.crest,
       bgHex: tp.bg, accentHex: tp.lit, secondaryHex: tp.mid, harmony: "classic",
-      colorCount: 5
+      colorCount: 5,
+      stops: [tp.dim, tp.mid, tp.lit, tp.hover, tp.crest]
     });
   }
   var extraClassics = [
@@ -1751,149 +2052,38 @@ function buildAllVariations() {
     pushEntry(buildVariationEntry(extraClassics[ec][0], extraClassics[ec][1], "classics", extraClassics[ec][2], extraClassics[ec][3], extraClassics[ec][4], "dualtone", 5));
   }
 
+  // 8. Pastel (27 total)
   var pastels = [
-    ["soft-lavender", "Soft Lavender", "#0d0b14", "#d8b4fe", "#a78bfa", "subtle"],
-    ["pastel-mint", "Pastel Mint", "#081210", "#a7f3d0", "#6ee7b7", "subtle"],
-    ["warm-peach", "Warm Peach", "#120c09", "#fed7aa", "#fdba74", "subtle"],
-    ["sky-mist", "Sky Mist", "#091016", "#bae6fd", "#7dd3fc", "subtle"],
-    ["lilac-cream", "Lilac Cream", "#f4effa", "#7c3aed", "#a78bfa", "classic"],
-    ["rose-quartz", "Rose Quartz", "#fbf0f3", "#db2777", "#f472b6", "classic"],
-    ["sage-mist", "Sage Mist", "#eef5f0", "#15803d", "#4ade80", "classic"],
-    ["buttercream", "Buttercream", "#faf6eb", "#b45309", "#f59e0b", "classic"],
-    ["periwinkle-day", "Periwinkle Day", "#eef2ff", "#4338ca", "#818cf8", "classic"],
-    ["coral-blush", "Coral Blush", "#fff1f2", "#e11d48", "#fb7185", "classic"],
-    ["seafoam-day", "Seafoam Day", "#ecfdf5", "#047857", "#34d399", "classic"],
-    ["arctic-paper", "Arctic Paper", "#f1f5f9", "#0284c7", "#38bdf8", "classic"],
-    ["matcha-milk", "Matcha Milk", "#f2f6ec", "#3f6212", "#84cc16", "classic"],
-    ["cherry-blossom", "Cherry Blossom", "#fdf2f8", "#be185d", "#f472b6", "classic"],
-    ["honey-oat", "Honey Oat", "#fef9ee", "#c2410c", "#fb923c", "classic"],
-    ["powder-blue", "Powder Blue", "#eff6ff", "#1d4ed8", "#60a5fa", "classic"],
-    ["dusty-plum", "Dusty Plum", "#140e16", "#f0abfc", "#c084fc", "subtle"],
-    ["sand-dune", "Sand Dune", "#14100b", "#fde68a", "#d97706", "subtle"],
-    ["cloud-silver", "Cloud Silver", "#f3f4f6", "#374151", "#6b7280", "classic"],
-    ["daylight-cobalt", "Daylight Cobalt", "#eef6ff", "#1e40af", "#3b82f6", "classic"],
-    ["porcelain-teal", "Porcelain Teal", "#f0fdfa", "#0f766e", "#14b8a6", "classic"],
-    ["cream-amber", "Cream Amber", "#fffbeb", "#b45309", "#d97706", "classic"],
-    ["mint-paper", "Mint Paper", "#ecfeff", "#0e7490", "#06b6d4", "classic"],
-    ["lavender-fog", "Lavender Fog", "#f5f3ff", "#6d28d9", "#8b5cf6", "classic"]
+    ["soft-lavender", "Soft Lavender", "#0d0b14", "#d8b4fe", "#a78bfa", "subtle", 5],
+    ["pastel-mint", "Pastel Mint", "#081210", "#a7f3d0", "#6ee7b7", "subtle", 5],
+    ["warm-peach", "Warm Peach", "#120c09", "#fed7aa", "#fdba74", "subtle", 5],
+    ["sky-mist", "Sky Mist", "#091016", "#bae6fd", "#7dd3fc", "subtle", 5],
+    ["lilac-cream", "Lilac Cream", "#f4effa", "#7c3aed", "#a78bfa", "classic", 5],
+    ["rose-quartz", "Rose Quartz", "#fbf0f3", "#db2777", "#f472b6", "classic", 5],
+    ["sage-mist", "Sage Mist", "#eef5f0", "#15803d", "#4ade80", "classic", 5],
+    ["buttercream", "Buttercream", "#faf6eb", "#b45309", "#f59e0b", "classic", 5],
+    ["periwinkle-day", "Periwinkle Day", "#eef2ff", "#4338ca", "#818cf8", "classic", 4],
+    ["coral-blush", "Coral Blush", "#fff1f2", "#e11d48", "#fb7185", "classic", 4],
+    ["seafoam-day", "Seafoam Day", "#ecfdf5", "#047857", "#34d399", "classic", 4],
+    ["arctic-paper", "Arctic Paper", "#f1f5f9", "#0284c7", "#38bdf8", "classic", 4],
+    ["matcha-milk", "Matcha Milk", "#f2f6ec", "#3f6212", "#84cc16", "classic", 3],
+    ["cherry-blossom", "Cherry Blossom", "#fdf2f8", "#be185d", "#f472b6", "classic", 3],
+    ["honey-oat", "Honey Oat", "#fef9ee", "#c2410c", "#fb923c", "classic", 3],
+    ["powder-blue", "Powder Blue", "#eff6ff", "#1d4ed8", "#60a5fa", "classic", 3],
+    ["dusty-plum", "Dusty Plum", "#140e16", "#f0abfc", "#c084fc", "subtle", 4],
+    ["sand-dune", "Sand Dune", "#14100b", "#fde68a", "#d97706", "subtle", 4],
+    ["cloud-silver", "Cloud Silver", "#f3f4f6", "#374151", "#6b7280", "classic", 3],
+    ["daylight-cobalt", "Daylight Cobalt", "#eef6ff", "#1e40af", "#3b82f6", "classic", 5],
+    ["porcelain-teal", "Porcelain Teal", "#f0fdfa", "#0f766e", "#14b8a6", "classic", 5],
+    ["cream-amber", "Cream Amber", "#fffbeb", "#b45309", "#d97706", "classic", 4],
+    ["mint-paper", "Mint Paper", "#ecfeff", "#0e7490", "#06b6d4", "classic", 4],
+    ["lavender-fog", "Lavender Fog", "#f5f3ff", "#6d28d9", "#8b5cf6", "classic", 5],
+    ["matcha-cream", "Matcha Cream", "#f1f7ed", "#4d7c0f", "#a3e635", "classic", 3],
+    ["peach-milkshake", "Peach Milkshake", "#fff4ec", "#ea580c", "#fdba74", "classic", 4],
+    ["blueberry-yogurt", "Blueberry Yogurt", "#f2f0ff", "#5b21b6", "#c4b5fd", "classic", 5]
   ];
   for (var s = 0; s < pastels.length; s++) {
-    pushEntry(buildVariationEntry(pastels[s][0], pastels[s][1], "pastel", pastels[s][2], pastels[s][3], pastels[s][4], pastels[s][5], 5));
-  }
-
-  // Prism & Multi-Color Spectrum presets (16 to 100 color sets)
-  var prismSeeds = [
-    ["prism-aurora", "Prism Aurora 32", "#000000", 175, 92, 60, 32],
-    ["prism-rainbow", "Prism Spectrum 100", "#000000", 0, 94, 62, 100],
-    ["prism-synth", "Prism Synthwave 48", "#05020a", 295, 95, 64, 48],
-    ["prism-sunset", "Prism Sunset 24", "#080305", 12, 92, 62, 24],
-    ["prism-oceanic", "Prism Oceanic 36", "#01070d", 195, 90, 58, 36],
-    ["prism-nebula", "Prism Nebula 64", "#04020b", 258, 92, 64, 64],
-    ["prism-botanical", "Prism Botanical 28", "#020804", 118, 86, 56, 28],
-    ["prism-cyber", "Prism Cyber 80", "#000000", 160, 96, 60, 80],
-    ["prism-solar", "Prism Solar 40", "#070400", 38, 94, 60, 40],
-    ["prism-candy", "Prism Candy 50", "#06040a", 325, 90, 68, 50],
-    ["prism-frost", "Prism Frost 20", "#02060c", 205, 88, 66, 20],
-    ["prism-daylight", "Prism Daylight 32", "#f2f4f8", 215, 85, 50, 32]
-  ];
-  for (var pr = 0; pr < prismSeeds.length; pr++) {
-    var ps = prismSeeds[pr];
-    var pAcc = hslToHex(ps[3], ps[4], ps[5]);
-    var pSec = hslToHex((ps[3] + 110) % 360, ps[4], ps[5]);
-    pushEntry(buildVariationEntry(ps[0], ps[1], "prism", ps[2], pAcc, pSec, "prism", ps[6]));
-  }
-
-  // Systematic 36-Hue x 5-Finish Color Atlas (180 distinct named variations -> 328+ total)
-  var hueNames = [
-    [0, "Ruby"], [10, "Vermilion"], [20, "Tangerine"], [30, "Amber"], [40, "Marigold"], [50, "Gold"],
-    [60, "Citrine"], [70, "Chartreuse"], [80, "Lime"], [95, "Pistachio"], [110, "Clover"], [125, "Emerald"],
-    [140, "Jade"], [155, "Mint"], [170, "Seafoam"], [180, "Cyan"], [190, "Cerulean"], [200, "Sky"],
-    [210, "Azure"], [220, "Cobalt"], [230, "Sapphire"], [242, "Indigo"], [255, "Iris"], [268, "Violet"],
-    [280, "Amethyst"], [292, "Orchid"], [305, "Magenta"], [318, "Fuchsia"], [330, "Rose"], [342, "Crimson"],
-    [350, "Carmine"], [15, "Copper"], [45, "Honey"], [165, "Turquoise"], [225, "Royal"], [275, "Plum"]
-  ];
-  var finishes = [
-    { key: "oled",   label: "OLED",     cat: "neon",        bgMode: "black",  sat: 92, light: 64, harm: "neon" },
-    { key: "glow",   label: "Glow",     cat: "neon",        bgMode: "tinted", sat: 88, light: 68, harm: "classic" },
-    { key: "dual",   label: "Dual",     cat: "dualtone",    bgMode: "black",  sat: 90, light: 64, harm: "dualtone" },
-    { key: "dusk",   label: "Dusk",     cat: "atmospheric", bgMode: "deep",   sat: 64, light: 62, harm: "subtle" },
-    { key: "pastel", label: "Silk",     cat: "pastel",      bgMode: "light",  sat: 76, light: 48, harm: "classic" }
-  ];
-  for (var hi = 0; hi < hueNames.length; hi++) {
-    var hDeg = hueNames[hi][0];
-    var hLabel = hueNames[hi][1];
-    for (var fi = 0; fi < finishes.length; fi++) {
-      var fin = finishes[fi];
-      var pid = "atlas-" + hLabel.toLowerCase() + "-" + fin.key;
-      var pname = hLabel + " " + fin.label;
-      var bgHex = "#000000";
-      if (fin.bgMode === "tinted") bgHex = hslToHex(hDeg, 45, 3);
-      else if (fin.bgMode === "deep") bgHex = hslToHex(hDeg, 38, 6);
-      else if (fin.bgMode === "light") bgHex = hslToHex(hDeg, 35, 95);
-      var accHex = hslToHex(hDeg, fin.sat, fin.light);
-      var secHue = (hDeg + (fin.harm === "dualtone" ? 55 : 25)) % 360;
-      var secHex = hslToHex(secHue, fin.sat, 58);
-      pushEntry(buildVariationEntry(pid, pname, fin.cat, bgHex, accHex, secHex, fin.harm, 5));
-    }
-  }
-
-  // Perceptual OKLCH Harmonies & High-Density Spectrum Presets (up to 240 stops -> 400+ total)
-  var spectrumDensitySeeds = [
-    ["spectrum-full-240",   "240-Stop Full Spectrum",   "#000000", 264, 0.72, 0.22, "spectrum", 240],
-    ["spectrum-oled-200",   "200-Stop OLED Prism",      "#000000", 195, 0.74, 0.20, "spectrum", 200],
-    ["spectrum-aurora-160", "160-Stop Northern Aurora", "#02060c", 168, 0.75, 0.21, "spectrum", 160],
-    ["spectrum-synth-128",  "128-Stop Synth Continuum", "#06020b", 318, 0.70, 0.25, "spectrum", 128],
-    ["spectrum-solar-96",   "96-Stop Solar Flare",      "#090402", 48,  0.74, 0.20, "spectrum", 96],
-    ["spectrum-marine-80",  "80-Stop Abyssal Reef",     "#01080e", 215, 0.70, 0.20, "spectrum", 80],
-    ["spectrum-floral-64",  "64-Stop Luminous Bloom",   "#070308", 344, 0.72, 0.21, "spectrum", 64],
-    ["spectrum-day-240",    "240-Stop Daylight Prism",  "#f3f5f8", 240, 0.48, 0.18, "spectrum", 240],
-    ["spectrum-cyber-180",  "180-Stop Cyber Continuum", "#000000", 142, 0.76, 0.23, "spectrum", 180],
-    ["spectrum-amber-120",  "120-Stop Ember Arc",       "#080402", 62,  0.73, 0.20, "spectrum", 120],
-    ["spectrum-cobalt-72",  "72-Stop Ion Cascade",      "#02040b", 256, 0.70, 0.22, "spectrum", 72],
-    ["spectrum-pastel-48",  "48-Stop Silk Rainbow",     "#0b0910", 295, 0.80, 0.12, "spectrum", 48]
-  ];
-  for (var sp = 0; sp < spectrumDensitySeeds.length; sp++) {
-    var sd = spectrumDensitySeeds[sp];
-    var spAcc = oklchToHex(sd[4], Math.min(sd[5], _maxSrgbChroma(sd[4], sd[3]) * 0.94), sd[3]);
-    var spSec = oklchToHex(sd[4], Math.min(sd[5], _maxSrgbChroma(sd[4], (sd[3] + 120) % 360) * 0.94), (sd[3] + 120) % 360);
-    pushEntry(buildVariationEntry(sd[0], sd[1], "spectrum", sd[2], spAcc, spSec, sd[6], sd[7]));
-  }
-
-  var harmonyAtlas = [
-    { key: "comp",  harm: "complementary", label: "Complement",  offset: 180, count: 16 },
-    { key: "split", harm: "split",         label: "Split Triad", offset: 150, count: 24 },
-    { key: "triad", harm: "triadic",       label: "Triad",       offset: 120, count: 24 },
-    { key: "tetra", harm: "tetradic",      label: "Tetrad",      offset: 90,  count: 32 },
-    { key: "analg", harm: "analogous",     label: "Analogous",   offset: 35,  count: 16 }
-  ];
-  var oklchBasis = [
-    [15,  "Coral"],     [42,  "Vermilion"], [75,  "Amber"],     [110, "Citrine"],
-    [136, "Chartreuse"],[165, "Jade"],      [196, "Cyan"],      [228, "Cerulean"],
-    [262, "Cobalt"],    [292, "Violet"],    [322, "Magenta"],   [348, "Crimson"]
-  ];
-  for (var ha = 0; ha < harmonyAtlas.length; ha++) {
-    var hm = harmonyAtlas[ha];
-    for (var ob = 0; ob < oklchBasis.length; ob++) {
-      var oHue = oklchBasis[ob][0];
-      var oName = oklchBasis[ob][1];
-      var oL = 0.72;
-      var oMaxC = _maxSrgbChroma(oL, oHue);
-      var oAcc = oklchToHex(oL, Math.min(0.22, oMaxC * 0.92), oHue);
-      var sHue = (oHue + hm.offset) % 360;
-      var sMaxC = _maxSrgbChroma(oL, sHue);
-      var oSec = oklchToHex(oL, Math.min(0.22, sMaxC * 0.92), sHue);
-      var oBg = (ob % 3 === 0) ? "#000000" : oklchToHex(0.04, 0.015, oHue);
-      pushEntry(buildVariationEntry(
-        "oklch-" + hm.key + "-" + oName.toLowerCase(),
-        oName + " " + hm.label,
-        "spectrum",
-        oBg,
-        oAcc,
-        oSec,
-        hm.harm,
-        hm.count
-      ));
-    }
+    pushEntry(buildVariationEntry(pastels[s][0], pastels[s][1], "pastel", pastels[s][2], pastels[s][3], pastels[s][4], pastels[s][5], pastels[s][6]));
   }
 
   return list;

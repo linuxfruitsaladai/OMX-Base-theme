@@ -29,10 +29,13 @@ Scope {
       }
 
       const syncTogether = parsed.syncTogether !== false
-      const targetSpecs = parsed.targetSpecs
-      if (!syncTogether && targetSpecs && typeof targetSpecs === "object"
-          && targetSpecs.lukspage && typeof targetSpecs.lukspage === "object") {
-        const lp = targetSpecs.lukspage
+      if (!syncTogether) {
+        const targetSpecs = parsed.targetSpecs
+        const lp = (targetSpecs && typeof targetSpecs === "object"
+            && targetSpecs.lukspage && typeof targetSpecs.lukspage === "object")
+          ? targetSpecs.lukspage
+          : null
+        if (!lp) return fallback
         const lpPal = lp.paletteSpec
         const lpSpec = (lpPal && typeof lpPal === "object"
             && (lpPal.lit || lpPal.accentHex || Array.isArray(lpPal.stops)))

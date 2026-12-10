@@ -5,7 +5,7 @@ import qs.Commons as Commons
 import qs.Ui
 import "PixelFieldModel.js" as Model
 
-// Tab 1: 10-Million-Color Randomized Chooser & 2D Continuous Spectrum Picker.
+// Tab 1: 10-Million-Color Randomized Chooser & 2D Continuous Spectrum Picker (1-5 colors max).
 ColumnLayout {
   id: root
 
@@ -15,6 +15,7 @@ ColumnLayout {
   property string pickerChannel: "accent" // "accent" | "secondary" | "bg"
   property string bgModeFilter: "any"     // "any" | "oled" | "tinted" | "twilight" | "daylight"
   property string harmonyFilter: "random"
+  property bool mixColorCounts: true
   property bool lockBg: false
   property bool lockAccent: false
   property bool lockSecondary: false
@@ -24,6 +25,7 @@ ColumnLayout {
     rolledBatch = Model.generateRandomChooserBatch(12, panelRoot.draftColorCount, {
       harmony: harmonyFilter,
       bgMode: bgModeFilter,
+      randomColorCount: mixColorCounts,
       lockBgHex: lockBg ? panelRoot.draftBgHex : "",
       lockAccentHex: lockAccent ? panelRoot.draftAccentHex : "",
       lockSecondaryHex: lockSecondary ? panelRoot.draftSecondaryHex : ""
@@ -34,7 +36,7 @@ ColumnLayout {
     if (rolledBatch.length === 0) rollBatch()
   }
 
-  spacing: Style.space(8)
+  spacing: Style.space(6)
 
   RowLayout {
     Layout.fillWidth: true
@@ -44,19 +46,23 @@ ColumnLayout {
       Layout.fillWidth: true
       spacing: 1
       Text {
+        width: parent.width
         textFormat: Text.PlainText
         text: root.strings.t("studio.chooser.title")
         color: Commons.Color.popups.text
         font.family: Style.font.family
         font.pixelSize: Style.font.body
         font.bold: true
+        elide: Text.ElideRight
       }
       Text {
+        width: parent.width
         textFormat: Text.PlainText
         text: root.strings.t("studio.chooser.subtitle")
         color: Qt.darker(Commons.Color.popups.text, 1.35)
         font.family: Style.font.family
         font.pixelSize: Math.max(10, Style.font.caption - 1)
+        elide: Text.ElideRight
       }
     }
 
@@ -65,6 +71,7 @@ ColumnLayout {
       text: root.strings.t("studio.action.rollBatch")
       selected: true
       bordered: true
+      fontSize: Style.font.caption
       accent: root.panelRoot.draftAccentHex
       onClicked: root.rollBatch()
     }
@@ -73,18 +80,19 @@ ColumnLayout {
       iconText: "\u{F0193}"
       text: root.strings.t("studio.action.addToVariations")
       bordered: true
+      fontSize: Style.font.caption
       onClicked: root.panelRoot.saveCurrentAsCustomVariation()
     }
   }
 
-  // Channel selector + 2D Continuous Spectrum Picker
-  RowLayout {
+  // Channel selector + Locks + Mix 1-5c (wrapping Flow prevents horizontal clipping)
+  Flow {
     Layout.fillWidth: true
     spacing: Style.space(6)
 
     Text {
       textFormat: Text.PlainText
-      text: root.strings.t("studio.chooser.targetChannel")
+      text: root.strings.t("studio.chooser.targetChannel") + ":"
       color: Qt.darker(Commons.Color.popups.text, 1.25)
       font.family: Style.font.family
       font.pixelSize: Style.font.caption
@@ -101,9 +109,9 @@ ColumnLayout {
         text: modelData.label
         selected: root.pickerChannel === modelData.key
         bordered: true
-        fontSize: Style.font.caption
-        horizontalPadding: Style.space(8)
-        verticalPadding: Style.space(3)
+        fontSize: Math.max(10, Style.font.caption - 1)
+        horizontalPadding: Style.space(6)
+        verticalPadding: Style.space(2)
         onClicked: {
           root.pickerChannel = modelData.key
           var hex = modelData.key === "bg"
@@ -114,45 +122,75 @@ ColumnLayout {
       }
     }
 
-    Item { Layout.fillWidth: true }
-
-    ToggleSwitch {
-      checked: root.lockBg
-      trackHeight: Style.space(14)
-      onToggled: root.lockBg = !root.lockBg
-    }
-    Text {
-      textFormat: Text.PlainText
-      text: root.strings.t("studio.chooser.lockBg")
-      color: Qt.darker(Commons.Color.popups.text, 1.2)
-      font.family: Style.font.family
-      font.pixelSize: Math.max(10, Style.font.caption - 1)
-    }
-
-    ToggleSwitch {
-      checked: root.lockAccent
-      trackHeight: Style.space(14)
-      onToggled: root.lockAccent = !root.lockAccent
-    }
-    Text {
-      textFormat: Text.PlainText
-      text: root.strings.t("studio.chooser.lockAccent")
-      color: Qt.darker(Commons.Color.popups.text, 1.2)
-      font.family: Style.font.family
-      font.pixelSize: Math.max(10, Style.font.caption - 1)
+    Row {
+      spacing: Style.space(4)
+      ToggleSwitch {
+        checked: root.mixColorCounts
+        trackHeight: Style.space(14)
+        onToggled: {
+          root.mixColorCounts = !root.mixColorCounts
+          root.rollBatch()
+        }
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.strings.t("studio.chooser.mixCount")
+        color: Qt.darker(Commons.Color.popups.text, 1.2)
+        font.family: Style.font.family
+        font.pixelSize: Math.max(10, Style.font.caption - 1)
+      }
     }
 
-    ToggleSwitch {
-      checked: root.lockSecondary
-      trackHeight: Style.space(14)
-      onToggled: root.lockSecondary = !root.lockSecondary
+    Row {
+      spacing: Style.space(4)
+      ToggleSwitch {
+        checked: root.lockBg
+        trackHeight: Style.space(14)
+        onToggled: root.lockBg = !root.lockBg
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.strings.t("studio.chooser.lockBg")
+        color: Qt.darker(Commons.Color.popups.text, 1.2)
+        font.family: Style.font.family
+        font.pixelSize: Math.max(10, Style.font.caption - 1)
+      }
     }
-    Text {
-      textFormat: Text.PlainText
-      text: root.strings.t("studio.chooser.lockSecondary")
-      color: Qt.darker(Commons.Color.popups.text, 1.2)
-      font.family: Style.font.family
-      font.pixelSize: Math.max(10, Style.font.caption - 1)
+
+    Row {
+      spacing: Style.space(4)
+      ToggleSwitch {
+        checked: root.lockAccent
+        trackHeight: Style.space(14)
+        onToggled: root.lockAccent = !root.lockAccent
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.strings.t("studio.chooser.lockAccent")
+        color: Qt.darker(Commons.Color.popups.text, 1.2)
+        font.family: Style.font.family
+        font.pixelSize: Math.max(10, Style.font.caption - 1)
+      }
+    }
+
+    Row {
+      spacing: Style.space(4)
+      ToggleSwitch {
+        checked: root.lockSecondary
+        trackHeight: Style.space(14)
+        onToggled: root.lockSecondary = !root.lockSecondary
+      }
+      Text {
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.strings.t("studio.chooser.lockSecondary")
+        color: Qt.darker(Commons.Color.popups.text, 1.2)
+        font.family: Style.font.family
+        font.pixelSize: Math.max(10, Style.font.caption - 1)
+      }
     }
   }
 
@@ -208,7 +246,7 @@ ColumnLayout {
     }
 
     Repeater {
-      model: ["random", "spectrum", "prism", "triadic", "complementary", "analogous", "dualtone", "neon"]
+      model: ["random", "quirky", "mixture", "dualtone", "triadic", "complementary", "analogous", "neon"]
       delegate: Button {
         required property string modelData
         text: modelData
@@ -233,7 +271,7 @@ ColumnLayout {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     cellWidth: Math.max(140, Math.floor(width / 3))
-    cellHeight: Style.space(64)
+    cellHeight: Style.space(62)
     model: root.rolledBatch
 
     delegate: Item {
@@ -274,18 +312,13 @@ ColumnLayout {
               border.color: Qt.rgba(1, 1, 1, 0.25)
             }
             Repeater {
-              model: 5
+              model: cell.modelData.stops || [cell.modelData.lit]
               delegate: Rectangle {
-                required property int index
+                required property string modelData
                 Layout.fillWidth: true
                 height: Style.space(10)
                 radius: 2
-                color: {
-                  var s = cell.modelData.stops
-                  if (!s || s.length === 0) return cell.modelData.lit
-                  var idx = Math.round((index / 4) * (s.length - 1))
-                  return s[idx]
-                }
+                color: modelData
               }
             }
           }
@@ -305,8 +338,8 @@ ColumnLayout {
             }
             Text {
               textFormat: Text.PlainText
-              text: Number(cell.modelData.contrast || 0).toFixed(1) + ":1"
-              color: (cell.modelData.contrast || 0) >= 4.5 ? "#9ece6a" : "#e0af68"
+              text: (cell.modelData.colorCount || 5) + "c"
+              color: Qt.darker(Commons.Color.popups.text, 1.2)
               font.family: Style.font.family
               font.pixelSize: Math.max(9, Style.font.caption - 2)
             }
@@ -315,7 +348,7 @@ ColumnLayout {
           Text {
             Layout.fillWidth: true
             textFormat: Text.PlainText
-            text: cell.modelData.accentHex.toUpperCase() + " · " + cell.modelData.harmony
+            text: cell.modelData.accentHex.toUpperCase() + " · " + cell.modelData.harmony + " · " + Number(cell.modelData.contrast || 0).toFixed(1) + ":1"
             color: Qt.darker(Commons.Color.popups.text, 1.4)
             font.family: Style.font.family
             font.pixelSize: Math.max(9, Style.font.caption - 2)

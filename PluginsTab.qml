@@ -4,8 +4,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Tab 4: Cohesive OMX-Base Targets & Plugins Page.
-// Allows choosing Desktop, Lock Screen, and LUKS Boot Page individually or together.
+// Tab 4: Independent or Together Target Settings & Companion Plugin Manager.
 Flickable {
   id: root
 
@@ -13,8 +12,20 @@ Flickable {
   required property var strings
 
   readonly property var svc: panelRoot.service
-  readonly property bool syncTogether: !svc || svc.syncTogether !== false
+  readonly property bool syncTogether: !!(svc && svc.syncTogether)
   readonly property var targetsObj: svc && svc.targets ? svc.targets : ({ desktop: true, lockscreen: true, lukspage: true })
+
+  readonly property var desktopSpec: svc ? svc.specForTarget("desktop") : null
+  readonly property var lockSpec: svc ? svc.specForTarget("lockscreen") : null
+  readonly property var luksSpec: svc ? svc.specForTarget("lukspage") : null
+
+  function stopsFor(entry) {
+    if (entry && entry.paletteSpec && Array.isArray(entry.paletteSpec.stops) && entry.paletteSpec.stops.length > 0) {
+      return entry.paletteSpec.stops
+    }
+    if (entry && entry.paletteSpec && entry.paletteSpec.lit) return [entry.paletteSpec.lit]
+    return ["#7aa2f7"]
+  }
 
   clip: true
   contentWidth: width
@@ -24,7 +35,7 @@ Flickable {
   ColumnLayout {
     id: col
     width: root.width - Style.space(6)
-    spacing: Style.space(10)
+    spacing: Style.space(8)
 
     RowLayout {
       Layout.fillWidth: true
@@ -34,12 +45,14 @@ Flickable {
         Layout.fillWidth: true
         spacing: 2
         Text {
+          width: parent.width
           textFormat: Text.PlainText
           text: root.strings.t("studio.plugins.title")
           color: Commons.Color.popups.text
           font.family: Style.font.family
           font.pixelSize: Style.font.body
           font.bold: true
+          elide: Text.ElideRight
         }
         Text {
           width: parent.width
@@ -61,19 +74,19 @@ Flickable {
       }
     }
 
-    // Master Sync Mode + Individual Target Editing Scope
+    // Master Sync Mode + Bulk Actions
     BorderSurface {
       Layout.fillWidth: true
       color: Qt.rgba(1, 1, 1, 0.04)
       borderSpec: Border.controlSpec("normal", Commons.Color.popups.text, root.panelRoot.draftAccentHex)
       radius: Style.cornerRadius
-      implicitHeight: syncCol.implicitHeight + Style.space(16)
+      implicitHeight: syncCol.implicitHeight + Style.space(14)
 
       ColumnLayout {
         id: syncCol
         anchors.fill: parent
-        anchors.margins: Style.space(8)
-        spacing: Style.space(8)
+        anchors.margins: Style.space(7)
+        spacing: Style.space(6)
 
         RowLayout {
           Layout.fillWidth: true
@@ -97,51 +110,20 @@ Flickable {
             font.family: Style.font.family
             font.pixelSize: Style.font.body
             font.bold: true
+            elide: Text.ElideRight
           }
         }
 
-        RowLayout {
-          Layout.fillWidth: true
-          spacing: Style.space(6)
-          visible: !root.syncTogether
-
-          Text {
-            textFormat: Text.PlainText
-            text: root.strings.t("studio.plugins.editingTarget") + ":"
-            color: Qt.darker(Commons.Color.popups.text, 1.25)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-          }
-
-          Repeater {
-            model: [
-              { key: "desktop", labelKey: "studio.plugins.targetDesktop" },
-              { key: "lockscreen", labelKey: "studio.plugins.targetLockscreen" },
-              { key: "lukspage", labelKey: "studio.plugins.targetLukspage" }
-            ]
-            delegate: Button {
-              required property var modelData
-              text: root.strings.t(modelData.labelKey)
-              selected: root.panelRoot.editingTarget === modelData.key
-              bordered: true
-              fontSize: Style.font.caption
-              horizontalPadding: Style.space(8)
-              verticalPadding: Style.space(3)
-              onClicked: root.panelRoot.switchEditingTarget(modelData.key)
-            }
-          }
-        }
-
-        RowLayout {
+        Flow {
           Layout.fillWidth: true
           spacing: Style.space(6)
 
           Button {
-            Layout.fillWidth: true
             text: root.strings.t("studio.plugins.installBoth")
             iconText: "\u{F0431}"
             selected: true
             bordered: true
+            fontSize: Style.font.caption
             accent: root.panelRoot.draftAccentHex
             enabled: !!root.svc && !root.svc.busyPluginAction
             onClicked: if (root.svc) root.svc.installOrEnableSubPlugin("both", true)
@@ -173,45 +155,93 @@ Flickable {
       }
     }
 
-    // Card 1: Desktop Background
+    // Card 1: Wallpaper / Desktop Background
     BorderSurface {
       Layout.fillWidth: true
       color: Qt.rgba(1, 1, 1, 0.03)
-      borderSpec: Border.controlSpec(root.targetsObj.desktop !== false ? "selected" : "normal", Commons.Color.popups.text, root.panelRoot.draftAccentHex)
+      borderSpec: Border.controlSpec(root.targetsObj.desktop !== false ? "selected" : "normal", Commons.Color.popups.text, root.svc ? root.svc.desktopAccentHex : root.panelRoot.draftAccentHex)
       radius: Style.cornerRadius
-      implicitHeight: deskCol.implicitHeight + Style.space(16)
+      implicitHeight: deskCol.implicitHeight + Style.space(14)
 
-      RowLayout {
+      ColumnLayout {
         id: deskCol
         anchors.fill: parent
-        anchors.margins: Style.space(8)
-        spacing: Style.space(8)
+        anchors.margins: Style.space(7)
+        spacing: Style.space(6)
 
-        ToggleSwitch {
-          checked: root.targetsObj.desktop !== false
-          trackHeight: Style.space(18)
-          onToggled: if (root.svc) root.svc.setTargetEnabled("desktop", root.targetsObj.desktop === false)
+        RowLayout {
+          Layout.fillWidth: true
+          spacing: Style.space(8)
+
+          ToggleSwitch {
+            checked: root.targetsObj.desktop !== false
+            trackHeight: Style.space(18)
+            onToggled: if (root.svc) root.svc.setTargetEnabled("desktop", root.targetsObj.desktop === false)
+          }
+
+          Column {
+            Layout.fillWidth: true
+            spacing: 1
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: root.strings.t("studio.plugins.targetDesktop") + " (linuxfruitsaladai.omx-base-bg)"
+              color: Commons.Color.popups.text
+              font.family: Style.font.family
+              font.pixelSize: Style.font.body
+              font.bold: true
+              elide: Text.ElideRight
+            }
+            Text {
+              width: parent.width
+              textFormat: Text.PlainText
+              text: root.strings.t("studio.plugins.status.active")
+                + " · " + (root.desktopSpec ? (root.desktopSpec.wordmarkText || "OMARCHY") : "OMARCHY")
+                + " · " + root.stopsFor(root.desktopSpec).length + "c"
+              color: Qt.darker(Commons.Color.popups.text, 1.35)
+              font.family: Style.font.family
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+            }
+          }
+
+          Row {
+            spacing: 2
+            Repeater {
+              model: root.stopsFor(root.desktopSpec)
+              delegate: Rectangle {
+                required property string modelData
+                width: Style.space(10); height: Style.space(16); radius: 2
+                color: modelData
+              }
+            }
+          }
         }
 
-        Column {
+        Flow {
           Layout.fillWidth: true
-          spacing: 2
-          Text {
-            textFormat: Text.PlainText
-            text: "OMX-Base Desktop (linuxfruitsaladai.omx-base-bg)"
-            color: Commons.Color.popups.text
-            font.family: Style.font.family
-            font.pixelSize: Style.font.body
-            font.bold: true
-            elide: Text.ElideRight
+          spacing: Style.space(6)
+
+          Button {
+            text: root.strings.t("studio.plugins.applyCurrent")
+            bordered: true
+            fontSize: Style.font.caption
+            onClicked: if (root.svc) {
+              root.svc.applyLivePalette(root.panelRoot.draftPaletteSpec, root.panelRoot.draftShowWordmark, root.panelRoot.selectedPresetId, root.panelRoot.draftEtchMode, root.panelRoot.draftWordmarkText, "desktop")
+              root.panelRoot.statusError = false
+              root.panelRoot.statusMessage = root.strings.t("studio.status.appliedTarget").arg(root.strings.t("studio.plugins.targetDesktop"))
+            }
           }
-          Text {
-            textFormat: Text.PlainText
-            text: root.strings.t("studio.plugins.status.active") + " · PixelField Background & Studio"
-            color: Qt.darker(Commons.Color.popups.text, 1.35)
-            font.family: Style.font.family
-            font.pixelSize: Style.font.caption
-            elide: Text.ElideRight
+
+          Button {
+            text: root.strings.t("studio.plugins.resetTarget")
+            bordered: true
+            fontSize: Style.font.caption
+            onClicked: if (root.svc) {
+              root.svc.clearLiveOverride("desktop")
+              root.panelRoot.statusError = false
+              root.panelRoot.statusMessage = root.strings.t("studio.status.reset")
+            }
           }
         }
       }
@@ -221,14 +251,14 @@ Flickable {
     BorderSurface {
       Layout.fillWidth: true
       color: Qt.rgba(1, 1, 1, 0.03)
-      borderSpec: Border.controlSpec(root.targetsObj.lockscreen !== false ? "selected" : "normal", Commons.Color.popups.text, root.panelRoot.draftAccentHex)
+      borderSpec: Border.controlSpec(root.targetsObj.lockscreen !== false ? "selected" : "normal", Commons.Color.popups.text, root.svc ? root.svc.lockscreenAccentHex : root.panelRoot.draftAccentHex)
       radius: Style.cornerRadius
-      implicitHeight: lockCol.implicitHeight + Style.space(16)
+      implicitHeight: lockCol.implicitHeight + Style.space(14)
 
       ColumnLayout {
         id: lockCol
         anchors.fill: parent
-        anchors.margins: Style.space(8)
+        anchors.margins: Style.space(7)
         spacing: Style.space(6)
 
         RowLayout {
@@ -243,10 +273,11 @@ Flickable {
 
           Column {
             Layout.fillWidth: true
-            spacing: 2
+            spacing: 1
             Text {
+              width: parent.width
               textFormat: Text.PlainText
-              text: "OMX-LockScreen-LFS (linuxfruitsaladai.omx-lockscreen-lfs)"
+              text: root.strings.t("studio.plugins.targetLockscreen") + " (linuxfruitsaladai.omx-lockscreen-lfs)"
               color: Commons.Color.popups.text
               font.family: Style.font.family
               font.pixelSize: Style.font.body
@@ -254,14 +285,57 @@ Flickable {
               elide: Text.ElideRight
             }
             Text {
+              width: parent.width
               textFormat: Text.PlainText
-              text: !root.svc ? "..."
+              text: (!root.svc ? "..."
                 : (root.svc.lockscreenEnabled ? root.strings.t("studio.plugins.status.active")
                 : (root.svc.lockscreenInstalled ? root.strings.t("studio.plugins.status.installed")
-                : root.strings.t("studio.plugins.status.notInstalled")))
+                : root.strings.t("studio.plugins.status.notInstalled"))))
+                + " · " + (root.lockSpec ? (root.lockSpec.wordmarkText || "OMARCHY") : "OMARCHY")
+                + " · " + root.stopsFor(root.lockSpec).length + "c"
               color: root.svc && root.svc.lockscreenEnabled ? "#9ece6a" : Qt.darker(Commons.Color.popups.text, 1.35)
               font.family: Style.font.family
               font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+            }
+          }
+
+          Row {
+            spacing: 2
+            Repeater {
+              model: root.stopsFor(root.lockSpec)
+              delegate: Rectangle {
+                required property string modelData
+                width: Style.space(10); height: Style.space(16); radius: 2
+                color: modelData
+              }
+            }
+          }
+        }
+
+        Flow {
+          Layout.fillWidth: true
+          spacing: Style.space(6)
+
+          Button {
+            text: root.strings.t("studio.plugins.applyCurrent")
+            bordered: true
+            fontSize: Style.font.caption
+            onClicked: if (root.svc) {
+              root.svc.applyLivePalette(root.panelRoot.draftPaletteSpec, root.panelRoot.draftShowWordmark, root.panelRoot.selectedPresetId, root.panelRoot.draftEtchMode, root.panelRoot.draftWordmarkText, "lockscreen")
+              root.panelRoot.statusError = false
+              root.panelRoot.statusMessage = root.strings.t("studio.status.appliedTarget").arg(root.strings.t("studio.plugins.targetLockscreen"))
+            }
+          }
+
+          Button {
+            text: root.strings.t("studio.plugins.resetTarget")
+            bordered: true
+            fontSize: Style.font.caption
+            onClicked: if (root.svc) {
+              root.svc.clearLiveOverride("lockscreen")
+              root.panelRoot.statusError = false
+              root.panelRoot.statusMessage = root.strings.t("studio.status.reset")
             }
           }
 
@@ -293,14 +367,14 @@ Flickable {
     BorderSurface {
       Layout.fillWidth: true
       color: Qt.rgba(1, 1, 1, 0.03)
-      borderSpec: Border.controlSpec(root.targetsObj.lukspage !== false ? "selected" : "normal", Commons.Color.popups.text, root.panelRoot.draftAccentHex)
+      borderSpec: Border.controlSpec(root.targetsObj.lukspage !== false ? "selected" : "normal", Commons.Color.popups.text, root.svc ? root.svc.lukspageAccentHex : root.panelRoot.draftAccentHex)
       radius: Style.cornerRadius
-      implicitHeight: luksCol.implicitHeight + Style.space(16)
+      implicitHeight: luksCol.implicitHeight + Style.space(14)
 
       ColumnLayout {
         id: luksCol
         anchors.fill: parent
-        anchors.margins: Style.space(8)
+        anchors.margins: Style.space(7)
         spacing: Style.space(6)
 
         RowLayout {
@@ -315,10 +389,11 @@ Flickable {
 
           Column {
             Layout.fillWidth: true
-            spacing: 2
+            spacing: 1
             Text {
+              width: parent.width
               textFormat: Text.PlainText
-              text: "OMX-Lukspage (linuxfruitsaladai.omx-lukspage)"
+              text: root.strings.t("studio.plugins.targetLukspage") + " (linuxfruitsaladai.omx-lukspage)"
               color: Commons.Color.popups.text
               font.family: Style.font.family
               font.pixelSize: Style.font.body
@@ -326,11 +401,14 @@ Flickable {
               elide: Text.ElideRight
             }
             Text {
+              width: parent.width
               textFormat: Text.PlainText
               text: (!root.svc ? "..."
                 : (root.svc.lukspageEnabled ? root.strings.t("studio.plugins.status.active")
                 : (root.svc.lukspageInstalled ? root.strings.t("studio.plugins.status.installed")
                 : root.strings.t("studio.plugins.status.notInstalled"))))
+                + " · " + (root.luksSpec ? (root.luksSpec.wordmarkText || "OMARCHY") : "OMARCHY")
+                + " · " + root.stopsFor(root.luksSpec).length + "c"
                 + " · " + (root.svc && root.svc.lukspageBootHookActive
                   ? root.strings.t("studio.plugins.bootHookActive")
                   : root.strings.t("studio.plugins.bootHookMissing"))
@@ -340,11 +418,45 @@ Flickable {
               elide: Text.ElideRight
             }
           }
+
+          Row {
+            spacing: 2
+            Repeater {
+              model: root.stopsFor(root.luksSpec)
+              delegate: Rectangle {
+                required property string modelData
+                width: Style.space(10); height: Style.space(16); radius: 2
+                color: modelData
+              }
+            }
+          }
         }
 
-        RowLayout {
+        Flow {
           Layout.fillWidth: true
           spacing: Style.space(6)
+
+          Button {
+            text: root.strings.t("studio.plugins.applyCurrent")
+            bordered: true
+            fontSize: Style.font.caption
+            onClicked: if (root.svc) {
+              root.svc.applyLivePalette(root.panelRoot.draftPaletteSpec, root.panelRoot.draftShowWordmark, root.panelRoot.selectedPresetId, root.panelRoot.draftEtchMode, root.panelRoot.draftWordmarkText, "lukspage")
+              root.panelRoot.statusError = false
+              root.panelRoot.statusMessage = root.strings.t("studio.status.appliedTarget").arg(root.strings.t("studio.plugins.targetLukspage"))
+            }
+          }
+
+          Button {
+            text: root.strings.t("studio.plugins.resetTarget")
+            bordered: true
+            fontSize: Style.font.caption
+            onClicked: if (root.svc) {
+              root.svc.clearLiveOverride("lukspage")
+              root.panelRoot.statusError = false
+              root.panelRoot.statusMessage = root.strings.t("studio.status.reset")
+            }
+          }
 
           Button {
             text: root.strings.t("studio.plugins.preview")
@@ -360,11 +472,9 @@ Flickable {
             onClicked: if (root.svc) {
               root.svc.syncLuksSplashColors(root.panelRoot.draftPaletteSpec, true)
               root.panelRoot.statusError = false
-              root.panelRoot.statusMessage = root.strings.t("studio.status.applied")
+              root.panelRoot.statusMessage = root.strings.t("studio.status.appliedTarget").arg(root.strings.t("studio.plugins.targetLukspage"))
             }
           }
-
-          Item { Layout.fillWidth: true }
 
           Button {
             text: !root.svc || !root.svc.lukspageInstalled

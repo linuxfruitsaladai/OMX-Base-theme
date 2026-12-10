@@ -175,10 +175,16 @@ Item {
         return
       }
       let syncTogether = parsed.syncTogether !== false
-      let targetSpecs = parsed.targetSpecs
-      if (!syncTogether && targetSpecs && typeof targetSpecs === "object"
-          && targetSpecs.lockscreen && typeof targetSpecs.lockscreen === "object") {
-        let ls = targetSpecs.lockscreen
+      if (!syncTogether) {
+        let targetSpecs = parsed.targetSpecs
+        let ls = (targetSpecs && typeof targetSpecs === "object"
+            && targetSpecs.lockscreen && typeof targetSpecs.lockscreen === "object")
+          ? targetSpecs.lockscreen
+          : null
+        if (!ls) {
+          clearOmxState()
+          return
+        }
         let lsPal = ls.paletteSpec
         overridePaletteSpec = (lsPal && typeof lsPal === "object"
             && (lsPal.lit || lsPal.accentHex || Array.isArray(lsPal.stops)))
@@ -706,7 +712,7 @@ Item {
       let nStops = root.palette.colorCount || 5
       let errRole = root.palette.errorRole || (nStops + 1)
       let harm = (root.palette.spec && root.palette.spec.harmony) || "classic"
-      let multiColor = nStops > 5 || Model.isMultiStopHarmony(harm)
+      let multiColor = nStops !== 5 || Model.isMultiStopHarmony(harm)
       let maxStopIdx = nStops - 1
 
       ctx.fillStyle = cssTable[0]
@@ -876,7 +882,7 @@ Item {
       let nStops = root.palette.colorCount || 5
       let errRole = root.palette.errorRole || (nStops + 1)
       let harm = (root.palette.spec && root.palette.spec.harmony) || "classic"
-      let multiColor = nStops > 5 || Model.isMultiStopHarmony(harm)
+      let multiColor = nStops !== 5 || Model.isMultiStopHarmony(harm)
       let maxStopIdx = nStops - 1
       let sLut = root.sinLut
       let sLutMask = Model.SIN_LUT_SIZE - 1

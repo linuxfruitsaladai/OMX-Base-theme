@@ -128,10 +128,13 @@ Item {
     }
 
     let syncTogether = parsed.syncTogether !== false
-    let targetSpecs = parsed.targetSpecs
-    if (!syncTogether && targetSpecs && typeof targetSpecs === "object"
-        && targetSpecs.lukspage && typeof targetSpecs.lukspage === "object") {
-      let lp = targetSpecs.lukspage
+    if (!syncTogether) {
+      let targetSpecs = parsed.targetSpecs
+      let lp = (targetSpecs && typeof targetSpecs === "object"
+          && targetSpecs.lukspage && typeof targetSpecs.lukspage === "object")
+        ? targetSpecs.lukspage
+        : null
+      if (!lp) return defSnap
       let lpPal = lp.paletteSpec
       let lpSpec = (lpPal && typeof lpPal === "object"
           && (lpPal.lit || lpPal.accentHex || Array.isArray(lpPal.stops)))

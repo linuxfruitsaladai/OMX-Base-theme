@@ -66,8 +66,6 @@ BACKGROUND_FILES=(
   "backgrounds/4-omx-base-violet-pixelfield.png"
   "backgrounds/5-omx-base-rose-pixelfield.png"
   "backgrounds/6-omx-base-emerald-pixelfield.png"
-  "backgrounds/7-omx-base-amber-pixelfield.png"
-  "backgrounds/8-omx-base-crimson-pixelfield.png"
   "backgrounds/9-omx-base-monochrome-pixelfield.png"
 )
 
