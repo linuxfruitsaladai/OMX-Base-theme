@@ -5,8 +5,8 @@
 <h1 align="center">🥗🎨 OMX-Base-theme</h1>
 
 <p align="center">
-  <b>True-black OLED Omarchy theme + 328+ color variations + 5–100 color PixelField Studio + custom wordmark wallpaper generator.</b><br />
-  <sub>A dual-format Omarchy theme (<code>omx-base</code>) and interactive shell plugin extension (<code>linuxfruitsaladai.omx-base-bg</code>) powered by <a href="https://github.com/linuxfruitsaladai/OMX-LockScreen-LFS">OMX-LockScreen-LFS</a>'s Bayer-dithered pixel field, freshly tossed by <b>LinuxFruitSalad-HAZK</b>.</sub>
+  <b>True-black OLED Omarchy theme + 10-million-color OKLCH spectrum studio + unified Desktop, Lock Screen, and LUKS Boot Page suite.</b><br />
+  <sub>A cohesive Omarchy theme (<code>omx-base</code>) and multi-plugin shell suite combining <code>linuxfruitsaladai.omx-base-bg</code>, <a href="https://github.com/linuxfruitsaladai/OMX-LockScreen-LFS">OMX-LockScreen-LFS</a>, and <a href="https://github.com/linuxfruitsaladai/OMX-Lukspage">OMX-Lukspage</a>, freshly tossed by <b>LinuxFruitSalad-HAZK</b>.</sub>
 </p>
 
 ---
@@ -15,12 +15,13 @@
 
 ```toml
 [recipe]
-palette   = "True-black OLED (#000000) + vivid TokyoLED neon accents + 328+ built-in studio presets"
-studio    = "Interactive Bar Widget + Overlay Studio: 5-100 color sets, HSL/Dual-Tone/Prism mixer & Randomize"
-wordmark  = "Rename the pixel wordmark live (OMARCHY -> anything you type!) or toggle Clean Mode"
-wallpaper = "Export any custom color + wordmark combo as a ~5-10 KB 1920x1080 PNG & pick it anywhere"
+palette   = "True-black OLED (#000000) + 10M-color 24-bit OKLCH perceptual gamut + 400+ built-in presets"
+studio    = "5-tab Overlay Studio: Variations (400+), 10M Chooser & 2D Spectrum Picker, Creator (12 harmonies, 5-240 stops), Wallpapers, Plugins"
+cohesion  = "Sync Desktop Background, Lock Screen (OMX-LockScreen-LFS), and LUKS Boot Page (OMX-Lukspage) together or individually"
+wordmark  = "Rename the pixel wordmark live (OMARCHY -> anything you type!) or toggle Clean Mode across targets"
+wallpaper = "Export any custom color + wordmark combo (up to 240 stops) as a compact 1920x1080 indexed PNG"
 diet      = "0 video daemons, ~123 KB Canvas VRAM, 0.4%-0.6% CPU idle, 0% CPU when fullscreen/locked"
-compat    = "Omarchy 4.5 / 4.6+ dual root layout: GitHub Plugin Add, Theme Install, or ./install.sh"
+compat    = "Omarchy 4.5 / 4.6+ suite: GitHub Plugin Add, Theme Install, or ./install.sh [--only bg,lock,luks]"
 ```
 
 ---
@@ -90,18 +91,20 @@ Every variation ships as a tiny `1920×1080` indexed PNG (for zero-daemon live r
 
 ---
 
-## What the Plugin Extension Adds
+## What the Plugin Suite Adds
 
 - **Bar Widget (`BarWidget.qml`)**: Drops a compact palette icon with a live accent-color dot right into your Omarchy bar (`right` section by default).
   - **Left-click**: Open / close **OMX-Base Studio**
-  - **Right-click**: Cycle live through the **328 color variations**
+  - **Right-click**: Cycle live through the **400+ color variations** (across all enabled targets!)
   - **Middle-click**: Toggle **Wordmark** vs **Clean Mode**
 - **OMX-Base Studio (`Panel.qml`)**: Summonable via bar click, middle-click on the desktop, or `omarchy-shell shell summon linuxfruitsaladai.omx-base-bg`.
-  - **Variations (`328`)**: Filterable by search or category (`All`, `Neon`, `Dual-Tone`, `Prism`, `Atmospheric`, `Classics`, `Pastel & Day`).
-  - **Creator**: Dial in custom **Base Background**, **Primary Accent** (Hue/Sat/Light/Hex), **Secondary Tint**, and 6 harmony modes (`classic`, `dualtone`, `mixture`, `prism`, `neon`, `subtle`), or mash **Randomize** for instant multi-hue spectrums (never boring shades of one color!).
-  - **Color Set (`5–100`)**: Slide smoothly from a classic **5-color** ramp up to a **100-color** multi-hue gradient spectrum.
-  - **Rename Wordmark**: Type anything up to 24 characters (`A–Z`, `0–9`, `- _ . : / + ! ? * #`) to etch your own pixel wordmark live on the desktop and inside exported PNGs.
-  - **Save & Choose Wallpapers**: Click **Save** or **Save & Set Wallpaper** to render a crisp `1920×1080` indexed PNG (`~5–10 KB`) into `~/.config/omarchy/backgrounds/<theme>/` via `render_wallpaper.py`, then switch, remix, or delete variants in the **Wallpapers** tab or Omarchy's native picker.
+  - **Variations (`400+`)**: Curated presets plus your saved 10M custom variations, filterable by search or category (`All`, `Neon`, `Dual-Tone`, `Prism`, `Spectrum`, `Atmospheric`, `Classics`, `Pastel & Day`).
+  - **10M Chooser (`ChooserTab.qml` + `SpectrumPicker.qml`)**: Interactive **2D Continuous 24-bit OKLCH Spectrum Picker** across the 10-million-color human-visible gamut, plus a **Randomized Color Chooser** batch sampler with Backdrop filters, Harmony filters, channel locks (`Lock Bg`, `Lock Accent`, `Lock Sec`), WCAG contrast readout, and **Save Variation**.
+  - **Creator**: Dial in custom **Base Background**, **Primary Accent**, **Secondary Tint**, and **12 harmony modes** (`classic`, `dualtone`, `mixture`, `prism`, `neon`, `subtle`, `complementary`, `split`, `triadic`, `tetradic`, `analogous`, `spectrum`), or mash **Randomize 10M** for full-spectrum perceptual combinations.
+  - **Color Set (`5–240`)**: Slide smoothly from a classic **5-color** ramp up to a **240-color** OKLab/OKLCH perceptual gradient spectrum.
+  - **Plugins & Targets (`PluginsTab.qml`)**: Toggle **Sync Together Across All Targets** or manage **Desktop Background**, **Lock Screen (`plugins/omx-lockscreen-lfs`)**, and **LUKS Boot Page (`plugins/omx-lukspage`)** individually — install/enable/disable companions, preview Lock Screen or LUKS Page, sync boot splash colors, or copy settings across targets.
+  - **Rename Wordmark**: Type anything up to 24 characters (`A–Z`, `0–9`, `- _ . : / + ! ? * #`) to etch your own pixel wordmark live across Desktop, Lock Screen, LUKS Page, and exported PNGs.
+  - **Save & Choose Wallpapers**: Click **Save** or **Save & Set Wallpaper** to render a crisp `1920×1080` indexed PNG (`~5–12 KB`) into `~/.config/omarchy/backgrounds/<theme>/` via `render_wallpaper.py`.
 
 ---
 
@@ -267,18 +270,21 @@ journalctl --user --since "1 minute ago" --no-pager | grep -iE "omx-base|RangeEr
 
 | File | Purpose |
 | --- | --- |
-| `manifest.json` | Omarchy plugin manifest (`linuxfruitsaladai.omx-base-bg`, `service` + `bar-widget` + `panel`, `clonedFrom: omarchy.background`) |
-| `Background.qml` | Cloned `omarchy.background` service switching between `DesktopPixelField` and `Ui.BackgroundMedia`, plus state/variant persistence |
+| `manifest.json` | Root Omarchy plugin manifest (`linuxfruitsaladai.omx-base-bg`, `service` + `bar-widget` + `panel`, `clonedFrom: omarchy.background`) |
+| `Background.qml` | Cloned `omarchy.background` service managing desktop PixelField, shared `state.json` target sync, and companion plugin lifecycle |
 | `BarWidget.qml` | Status-bar palette button with live accent dot |
-| `Panel.qml` | **OMX-Base Studio** overlay (`Variations (328)`, `Creator`, `Wallpapers`, 5–100 color set slider, custom wordmark input, Save/Set) |
-| `DesktopPixelField.qml` | Dual-canvas (`fieldCanvas` + `wordmarkCanvas`) renderer, 5–100 color distribution, custom wordmark grid, orbs, ripples, & auto-pause |
-| `PixelFieldModel.js` | Noise & Bayer engine, `81×19` OMARCHY bitmap, `7×11` pixel font, 328 presets, multi-hue randomizer, & HSL/Prism ramp builder |
-| `render_wallpaper.py` | Zero-dependency Python stdlib renderer writing 4-bit/8-bit indexed `1920×1080` PixelField PNGs (`~4–10 KB`) |
-| `i18n/en.json` | Live-reloadable translation catalog for `BarWidget.qml` and `Panel.qml` |
+| `Panel.qml` | **OMX-Base Studio** overlay (`Variations`, `10M Chooser`, `Creator`, `Wallpapers`, `Plugins`, 5–240 color set, custom wordmark) |
+| `SpectrumPicker.qml`, `ChooserTab.qml`, `PluginsTab.qml` | 2D continuous 24-bit OKLCH spectrum canvas, 10M Randomized Color Chooser, and cohesive Desktop/Lock/LUKS plugin manager |
+| `DesktopPixelField.qml` | Dual-canvas (`fieldCanvas` + `wordmarkCanvas`) renderer, 5–240 color distribution, custom wordmark grid, orbs, ripples, & auto-pause |
+| `PixelFieldModel.js` | Noise & Bayer engine, OKLab/OKLCH 10M-color perceptual math, `7×11` pixel font, 400+ presets, 12 harmonies, & full-spectrum randomizers |
+| `plugins/omx-lockscreen-lfs/` | Integrated `OMX-LockScreen-LFS` (`clonedFrom: omarchy.lock`, `keepLoaded: true`) watching shared `state.json` live |
+| `plugins/omx-lukspage/` | Integrated `OMX-Lukspage` boot splash (`SHA256SUMS`-verified initramfs hook/UI + live preview watching `state.json`) |
+| `render_wallpaper.py` | Zero-dependency Python stdlib renderer writing 4-bit/8-bit indexed `1920×1080` PixelField PNGs (5–240 OKLab/OKLCH stops) |
+| `i18n/en.json` | Live-reloadable translation catalog for `BarWidget.qml`, `Panel.qml`, `ChooserTab.qml`, and `PluginsTab.qml` |
 | `colors.toml` | True-black OLED + TokyoLED color palette (drives terminal, Hyprland, btop, Neovim, VS Code, & shell themes) |
 | `backgrounds/1..9-*.png` | 9 curated `1920×1080` PixelField wallpapers (TokyoLED Blue, Clean, Cyan, Violet, Rose, Emerald, Amber, Crimson, OLED Silver) |
 | `preview.png`, `assets/` | Theme preview, banner, 3 engine GIFs, and 5 color-variation GIFs |
-| `install.sh`, `uninstall.sh` | Staging-validated immutable installer (git-checkout safe!) and backed-up uninstaller |
+| `install.sh`, `uninstall.sh` | Staging-validated immutable installer (`--only bg,lock,luks` or all together) and backed-up uninstaller |
 
 ---
 

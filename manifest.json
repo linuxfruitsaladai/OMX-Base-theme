@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "id": "linuxfruitsaladai.omx-base-bg",
-  "name": "OMX-Base PixelField & Color Studio",
-  "version": "1.1.0",
+  "name": "OMX-Base Suite & Color Studio",
+  "version": "1.2.0",
   "author": "LinuxFruitSalad-HAZK",
   "license": "MIT",
-  "description": "Ultra-low-RAM animated Bayer-dithered pixel field background, interactive color palette studio, and custom wallpaper generator.",
+  "description": "Cohesive OMX-Base 10M-color OKLCH spectrum studio, Bayer-dithered PixelField desktop background, unified Lock Screen & LUKS boot splash sync, and custom wallpaper generator.",
   "kinds": [
     "service",
     "bar-widget",

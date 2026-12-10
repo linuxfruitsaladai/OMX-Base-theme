@@ -1,0 +1,67 @@
+#!/bin/bash
+
+# Overlays the verified immutable OMX-Lukspage UI bundle onto
+# /usr/lib/omarchy-splash/ui inside the initramfs after omarchy-splash runs.
+build() {
+  local bundle_dir="/usr/local/share/omx-lukspage"
+  local ui_dir="$bundle_dir/ui"
+  local sums_file="$bundle_dir/SHA256SUMS"
+  local -a ui_files=(
+    Eye.qml
+    Keyboard.qml
+    Layouts.qml
+    Password.qml
+    PixelField.qml
+    PixelFieldModel.js
+    Splash.qml
+    SplashColors.qml
+    shell.qml
+  )
+  local file rel expected actual
+
+  if [[ ! -d "$ui_dir" || -L "$bundle_dir" || -L "$ui_dir" || ! -f "$sums_file" || -L "$sums_file" ]]; then
+    error "omx-lukspage: verified bundle missing or invalid at $bundle_dir"
+    return 1
+  fi
+
+  if [[ "$(stat -c %u "$bundle_dir")" != "0" || "$(stat -c %u "$ui_dir")" != "0" || "$(stat -c %u "$sums_file")" != "0" ]]; then
+    error "omx-lukspage: bundle at $bundle_dir is not owned by root"
+    return 1
+  fi
+
+  for file in "${ui_files[@]}"; do
+    rel="ui/$file"
+    if [[ ! -f "$ui_dir/$file" || -L "$ui_dir/$file" || "$(stat -c %u "$ui_dir/$file")" != "0" ]]; then
+      error "omx-lukspage: missing or untrusted UI file $ui_dir/$file"
+      return 1
+    fi
+    expected=$(awk -v target="$rel" '$2 == target { print $1; exit }' "$sums_file")
+    actual=$(sha256sum "$ui_dir/$file" | awk '{ print $1 }')
+    if [[ -z "$expected" || "$expected" != "$actual" ]]; then
+      error "omx-lukspage: SHA-256 mismatch for $ui_dir/$file"
+      return 1
+    fi
+    add_file "$ui_dir/$file" "/usr/lib/omarchy-splash/ui/$file" 644
+  done
+
+  # Optional root-owned OMX-Base LUKS configuration snapshot (non-executable JSON data).
+  local omx_cfg_dir="/etc/omx-lukspage"
+  local omx_cfg="$omx_cfg_dir/omx-base-luks.json"
+  if [[ -e "$omx_cfg" ]]; then
+    if [[ -d "$omx_cfg_dir" && ! -L "$omx_cfg_dir" && -f "$omx_cfg" && ! -L "$omx_cfg" \
+          && "$(stat -c %u "$omx_cfg_dir")" == "0" && "$(stat -c %u "$omx_cfg")" == "0" \
+          && $(( 8#$(stat -c %a "$omx_cfg_dir") & 8#022 )) -eq 0 \
+          && $(( 8#$(stat -c %a "$omx_cfg") & 8#022 )) -eq 0 ]]; then
+      add_file "$omx_cfg" "/usr/lib/omarchy-splash/ui/omx-base-luks.json" 644
+    else
+      warning "omx-lukspage: skipping untrusted $omx_cfg (requires root-owned non-symlink regular file)"
+    fi
+  fi
+}
+
+help() {
+  cat <<HELPEOF
+Overlays the verified OMX-Lukspage animated Bayer-dithered pixel field and etched
+OMARCHY wordmark UI onto omarchy-splash inside the initramfs.
+HELPEOF
+}

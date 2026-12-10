@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "linuxfruitsaladai.omx-lockscreen-lfs",
+  "name": "OMX-LockScreen-LFS",
+  "version": "1.1.0",
+  "author": "LinuxFruitSalad-HAZK",
+  "license": "MIT",
+  "description": "Animated Bayer-dithered pixel field and etched wordmark lock screen matching omarchy.org, with password, fingerprint, Omafaze face unlock, and live OMX-Base Studio color/wordmark cohesion.",
+  "kinds": [
+    "service"
+  ],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml"
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.lock"
+  },
+  "homepage": "https://github.com/linuxfruitsaladai/OMX-LockScreen-LFS"
+}

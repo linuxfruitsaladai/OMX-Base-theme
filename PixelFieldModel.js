@@ -2,8 +2,8 @@
 
 // Ported from OMX-LockScreen-LFS / https://omarchy.org/ (HeroPixelField + wordmark-bitmap),
 // tuned for minimal RAM, CPU, and GPU usage as a desktop wallpaper and extended
-// with the OMX-Base Color & Wallpaper Studio (340+ variations, 5-100 color sets,
-// and live custom pixel wordmark text).
+// with the OMX-Base Color & Wallpaper Studio (400+ variations, 5-240 color sets,
+// true 24-bit RGB + perceptual OKLab/OKLCH engine, and live custom pixel wordmark text).
 
 var BAYER_8X8 = [
   0, 32, 8, 40, 2, 34, 10, 42,
@@ -718,9 +718,12 @@ var FRAME_INTERVAL_ACTIVE_MS = 33; // ~30 FPS during etch or click ripple
 
 var SIN_LUT_SIZE = 256;
 
-var HARMONY_MODES = ["classic", "dualtone", "mixture", "prism", "neon", "subtle"];
+var HARMONY_MODES = [
+  "classic", "dualtone", "mixture", "prism", "neon", "subtle",
+  "complementary", "split", "triadic", "tetradic", "analogous", "spectrum"
+];
 var COLOR_COUNT_MIN = 5;
-var COLOR_COUNT_MAX = 100;
+var COLOR_COUNT_MAX = 240;
 
 var THEME_PALETTES = {
   "omx-base":         { bg: "#000000", dim: "#222e52", mid: "#4963a5", lit: "#7aa2f7", hover: "#a2bdfc", crest: "#d6e2ff" },
@@ -905,48 +908,349 @@ function hslToHex(h, s, l) {
   return rgbToHex(hslToRgb(h, s, l));
 }
 
+// --- 24-Bit Perceptual OKLab / OKLCH Color Engine ---
+
+function srgbToLinear(c) {
+  var u = clamp(Number(c) || 0, 0, 1);
+  return u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4);
+}
+
+function linearToSrgb(c) {
+  var u = clamp(Number(c) || 0, 0, 1);
+  return u <= 0.0031308 ? u * 12.92 : 1.055 * Math.pow(u, 1 / 2.4) - 0.055;
+}
+
+function _cbrtSigned(x) {
+  return x < 0 ? -Math.pow(-x, 1 / 3) : Math.pow(x, 1 / 3);
+}
+
+function _asRgbArray(hexOrRgb) {
+  if (typeof hexOrRgb === "string") return parseHexRgb(hexOrRgb);
+  if (Array.isArray(hexOrRgb) && hexOrRgb.length >= 3) {
+    return [
+      clamp(Number(hexOrRgb[0]) || 0, 0, 255),
+      clamp(Number(hexOrRgb[1]) || 0, 0, 255),
+      clamp(Number(hexOrRgb[2]) || 0, 0, 255)
+    ];
+  }
+  return colorObjToRgb(hexOrRgb);
+}
+
+function rgbToOklab(rgb) {
+  var c = _asRgbArray(rgb);
+  var r = srgbToLinear(c[0] / 255);
+  var g = srgbToLinear(c[1] / 255);
+  var b = srgbToLinear(c[2] / 255);
+  var l = _cbrtSigned(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  var m = _cbrtSigned(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  var s = _cbrtSigned(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return {
+    L: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+    a: 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+    b: 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+  };
+}
+
+function _oklabToLinearSrgb(L, a, b) {
+  var l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+  var m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+  var s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+  var l = l_ * l_ * l_;
+  var m = m_ * m_ * m_;
+  var s = s_ * s_ * s_;
+  return [
+    +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+  ];
+}
+
+function _inLinearGamut(lin) {
+  var eps = 0.00001;
+  return lin[0] >= -eps && lin[0] <= 1 + eps
+    && lin[1] >= -eps && lin[1] <= 1 + eps
+    && lin[2] >= -eps && lin[2] <= 1 + eps;
+}
+
+function oklabToOklch(lab) {
+  var L = clamp(Number(lab && lab.L) || 0, 0, 1);
+  var a = Number(lab && lab.a) || 0;
+  var b = Number(lab && lab.b) || 0;
+  var C = Math.sqrt(a * a + b * b);
+  var h = C < 1e-7 ? 0 : ((Math.atan2(b, a) * 180 / Math.PI) % 360 + 360) % 360;
+  return { L: L, C: C, h: h };
+}
+
+function oklchToOklab(lchOrL, CArg, hArg) {
+  var L, C, h;
+  if (lchOrL && typeof lchOrL === "object") {
+    L = clamp(Number(lchOrL.L) || 0, 0, 1);
+    C = Math.max(0, Number(lchOrL.C) || 0);
+    h = Number(lchOrL.h) || 0;
+  } else {
+    L = clamp(Number(lchOrL) || 0, 0, 1);
+    C = Math.max(0, Number(CArg) || 0);
+    h = Number(hArg) || 0;
+  }
+  var rad = (((h % 360) + 360) % 360) * Math.PI / 180;
+  return { L: L, a: C * Math.cos(rad), b: C * Math.sin(rad) };
+}
+
+function _maxSrgbChroma(L, h) {
+  var lc = clamp(L, 0, 1);
+  if (lc <= 0.0001 || lc >= 0.9999) return 0;
+  var rad = (((h % 360) + 360) % 360) * Math.PI / 180;
+  var cosH = Math.cos(rad);
+  var sinH = Math.sin(rad);
+  var lo = 0;
+  var hi = 0.42;
+  for (var i = 0; i < 12; i++) {
+    var mid = (lo + hi) * 0.5;
+    if (_inLinearGamut(_oklabToLinearSrgb(lc, mid * cosH, mid * sinH))) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function oklabToRgb(lab) {
+  var L = clamp(Number(lab && lab.L) || 0, 0, 1);
+  var a = Number(lab && lab.a) || 0;
+  var b = Number(lab && lab.b) || 0;
+  if (L <= 0) return [0, 0, 0];
+  if (L >= 1) return [255, 255, 255];
+  var lin = _oklabToLinearSrgb(L, a, b);
+  if (!_inLinearGamut(lin)) {
+    var C = Math.sqrt(a * a + b * b);
+    if (C > 1e-6) {
+      var lo = 0;
+      var hi = C;
+      var invC = 1 / C;
+      var ua = a * invC;
+      var ub = b * invC;
+      for (var i = 0; i < 12; i++) {
+        var mid = (lo + hi) * 0.5;
+        if (_inLinearGamut(_oklabToLinearSrgb(L, mid * ua, mid * ub))) lo = mid;
+        else hi = mid;
+      }
+      lin = _oklabToLinearSrgb(L, lo * ua, lo * ub);
+    }
+  }
+  return [
+    clamp(Math.round(linearToSrgb(lin[0]) * 255), 0, 255),
+    clamp(Math.round(linearToSrgb(lin[1]) * 255), 0, 255),
+    clamp(Math.round(linearToSrgb(lin[2]) * 255), 0, 255)
+  ];
+}
+
+function oklchToRgb(lchOrL, CArg, hArg) {
+  return oklabToRgb(oklchToOklab(lchOrL, CArg, hArg));
+}
+
+function oklchToHex(lchOrL, CArg, hArg) {
+  return rgbToHex(oklchToRgb(lchOrL, CArg, hArg));
+}
+
+function rgbToOklch(rgb) {
+  return oklabToOklch(rgbToOklab(rgb));
+}
+
+function hexToOklch(hex) {
+  return rgbToOklch(parseHexRgb(normalizeHex(hex, "#000000")));
+}
+
+function mixOklab(rgbA, rgbB, t) {
+  var u = clamp(Number(t) || 0, 0, 1);
+  if (u <= 0) return _asRgbArray(rgbA);
+  if (u >= 1) return _asRgbArray(rgbB);
+  var la = rgbToOklab(rgbA);
+  var lb = rgbToOklab(rgbB);
+  return oklabToRgb({
+    L: la.L + (lb.L - la.L) * u,
+    a: la.a + (lb.a - la.a) * u,
+    b: la.b + (lb.b - la.b) * u
+  });
+}
+
+function mixOklch(rgbA, rgbB, t) {
+  var u = clamp(Number(t) || 0, 0, 1);
+  if (u <= 0) return _asRgbArray(rgbA);
+  if (u >= 1) return _asRgbArray(rgbB);
+  var ca = rgbToOklch(rgbA);
+  var cb = rgbToOklch(rgbB);
+  var L = ca.L + (cb.L - ca.L) * u;
+  var C = ca.C + (cb.C - ca.C) * u;
+  var h;
+  if (ca.C < 0.008 && cb.C < 0.008) {
+    h = 0;
+  } else if (ca.C < 0.008) {
+    h = cb.h;
+  } else if (cb.C < 0.008) {
+    h = ca.h;
+  } else {
+    var dh = ((cb.h - ca.h + 540) % 360) - 180;
+    h = ((ca.h + dh * u) % 360 + 360) % 360;
+  }
+  return oklchToRgb(L, C, h);
+}
+
+function sampleSpectrumHex(u, v, lightnessNorm) {
+  var h = clamp(Number(u) || 0, 0, 1) * 360;
+  var ln = lightnessNorm === undefined ? 0.65 : clamp(Number(lightnessNorm) || 0, 0, 1);
+  var L = 0.12 + ln * 0.84;
+  var maxC = _maxSrgbChroma(L, h);
+  var C = clamp(Number(v) || 0, 0, 1) * maxC;
+  return oklchToHex(L, C, h);
+}
+
+function _srgbLuminance(hexOrRgb) {
+  var c = _asRgbArray(hexOrRgb);
+  return 0.2126 * srgbToLinear(c[0] / 255)
+    + 0.7152 * srgbToLinear(c[1] / 255)
+    + 0.0722 * srgbToLinear(c[2] / 255);
+}
+
+function wcagContrastRatio(hexOrRgbA, hexOrRgbB) {
+  var y1 = _srgbLuminance(hexOrRgbA);
+  var y2 = _srgbLuminance(hexOrRgbB);
+  var ratio = (Math.max(y1, y2) + 0.05) / (Math.min(y1, y2) + 0.05);
+  return Math.round(ratio * 100) / 100;
+}
+
+var _OKLCH_HUE_NAMES = [
+  [12, "Rose"], [24, "Crimson"], [38, "Scarlet"], [54, "Vermilion"],
+  [70, "Tangerine"], [88, "Amber"], [106, "Gold"], [122, "Citrine"],
+  [136, "Chartreuse"], [152, "Emerald"], [168, "Jade"], [184, "Mint"],
+  [202, "Cyan"], [224, "Cerulean"], [248, "Azure"], [270, "Cobalt"],
+  [288, "Indigo"], [308, "Violet"], [326, "Orchid"], [346, "Magenta"],
+  [361, "Rose"]
+];
+
+function perceptualColorName(hexOrRgb) {
+  var lch = rgbToOklch(hexOrRgb);
+  if (lch.C < 0.018) {
+    if (lch.L < 0.05) return "Void Black";
+    if (lch.L < 0.16) return "Deep Obsidian";
+    if (lch.L < 0.34) return "Charcoal Slate";
+    if (lch.L < 0.56) return "Tungsten Gray";
+    if (lch.L < 0.74) return "Silver Mist";
+    if (lch.L < 0.90) return "Cloud Silver";
+    return "Porcelain White";
+  }
+  var prefix;
+  if (lch.C >= 0.17) {
+    prefix = lch.L >= 0.72 ? "Neon" : (lch.L >= 0.50 ? "Electric" : "Hyper");
+  } else if (lch.C >= 0.08) {
+    prefix = lch.L >= 0.74 ? "Luminous" : (lch.L >= 0.50 ? "Vivid" : "Deep");
+  } else {
+    prefix = lch.L >= 0.76 ? "Pastel" : (lch.L >= 0.45 ? "Muted" : "Smoked");
+  }
+  var hueWord = "Rose";
+  for (var i = 0; i < _OKLCH_HUE_NAMES.length; i++) {
+    if (lch.h < _OKLCH_HUE_NAMES[i][0]) {
+      hueWord = _OKLCH_HUE_NAMES[i][1];
+      break;
+    }
+  }
+  return prefix + " " + hueWord;
+}
+
+// Uniform strategy table for all 12 harmony modes (no per-mode copy-pasted branches)
+var HARMONY_STRATEGIES = {
+  classic:       { dimT: 0.28, midT: 0.62, hoverT: 0.32, crestT: 0.62, useSec: false, hueOffsets: null,                sweepDeg: 0,   chromaFloor: 0.08, multiHueMix: false },
+  neon:          { dimT: 0.34, midT: 0.72, hoverT: 0.34, crestT: 0.68, useSec: false, hueOffsets: null,                sweepDeg: 0,   chromaFloor: 0.16, multiHueMix: false },
+  subtle:        { dimT: 0.16, midT: 0.42, hoverT: 0.24, crestT: 0.50, useSec: false, hueOffsets: null,                sweepDeg: 0,   chromaFloor: 0.04, multiHueMix: false },
+  dualtone:      { dimT: 0.48, midT: 1.00, hoverT: 0.28, crestT: 0.62, useSec: true,  hueOffsets: null,                sweepDeg: 0,   chromaFloor: 0.11, multiHueMix: true  },
+  complementary: { dimT: 0.45, midT: 0.50, hoverT: 0.26, crestT: 0.58, useSec: true,  hueOffsets: [180, 180, 0, 15],   sweepDeg: 0,   chromaFloor: 0.13, multiHueMix: true  },
+  split:         { dimT: 0.44, midT: 0.50, hoverT: 0.26, crestT: 0.56, useSec: true,  hueOffsets: [150, 210, 0, 24],   sweepDeg: 0,   chromaFloor: 0.13, multiHueMix: true  },
+  triadic:       { dimT: 0.46, midT: 0.50, hoverT: 0.25, crestT: 0.56, useSec: true,  hueOffsets: [120, 240, 0, 35],   sweepDeg: 0,   chromaFloor: 0.14, multiHueMix: true  },
+  tetradic:      { dimT: 0.46, midT: 0.50, hoverT: 0.25, crestT: 0.55, useSec: true,  hueOffsets: [90, 180, 270, 0],   sweepDeg: 0,   chromaFloor: 0.14, multiHueMix: true  },
+  analogous:     { dimT: 0.42, midT: 0.55, hoverT: 0.26, crestT: 0.58, useSec: true,  hueOffsets: [-35, 0, 35, 65],    sweepDeg: 0,   chromaFloor: 0.12, multiHueMix: true  },
+  mixture:       { dimT: 0.46, midT: 0.50, hoverT: 0.25, crestT: 0.55, useSec: true,  hueOffsets: [110, 210, 0, 45],   sweepDeg: 0,   chromaFloor: 0.14, multiHueMix: true  },
+  prism:         { dimT: 0.45, midT: 0.50, hoverT: 0.25, crestT: 0.55, useSec: true,  hueOffsets: null,                sweepDeg: 240, chromaFloor: 0.15, multiHueMix: true  },
+  spectrum:      { dimT: 0.45, midT: 0.50, hoverT: 0.25, crestT: 0.55, useSec: true,  hueOffsets: null,                sweepDeg: 360, chromaFloor: 0.16, multiHueMix: true  }
+};
+
+function _interpolateWaypoints(waypoints, count, useOklch) {
+  var stops = [];
+  var segCount = waypoints.length - 1;
+  var mixFn = useOklch ? mixOklch : mixOklab;
+  for (var i = 0; i < count; i++) {
+    var u = count > 1 ? i / (count - 1) : 1;
+    var scaled = u * segCount;
+    var seg = Math.min(segCount - 1, Math.floor(scaled));
+    var frac = scaled - seg;
+    stops.push(rgbToHex(mixFn(waypoints[seg], waypoints[seg + 1], frac)));
+  }
+  return stops;
+}
+
+function _buildStrategyWaypoints(anchors, accentRgb, secRgb, strategy, lightBg) {
+  var accLch = rgbToOklch(accentRgb);
+  var secLch = rgbToOklch(secRgb);
+  var offsets = strategy.hueOffsets;
+  var crestTarget = lightBg ? [22, 24, 32] : [255, 255, 255];
+  var baseL = lightBg ? clamp(accLch.L, 0.36, 0.58) : clamp(accLch.L, 0.56, 0.78);
+  var baseC = Math.max(strategy.chromaFloor, accLch.C);
+  var waypoints = [];
+  var useCustomSec = Math.abs(((secLch.h - accLch.h + 540) % 360) - 180) > 20 && secLch.C > 0.04;
+
+  for (var i = 0; i < offsets.length; i++) {
+    var off = offsets[i];
+    if (i === 0 && useCustomSec) {
+      waypoints.push(secRgb);
+    } else if (off === 0) {
+      waypoints.push(accentRgb);
+    } else {
+      var h = ((accLch.h + off) % 360 + 360) % 360;
+      var lShift = lightBg ? (0.08 - i * 0.04) : (-0.08 + i * 0.055);
+      var l = clamp(baseL + lShift, lightBg ? 0.24 : 0.44, lightBg ? 0.68 : 0.86);
+      var c = Math.min(baseC, _maxSrgbChroma(l, h) * 0.94);
+      waypoints.push(oklchToRgb(l, c, h));
+    }
+  }
+  waypoints.push(mixOklab(waypoints[waypoints.length - 1], crestTarget, 0.48));
+  return waypoints;
+}
+
 function buildMultiStops(anchors, bgRgb, accentRgb, secRgb, harmony, count, lightBg, customAnchors) {
   var N = clampColorCount(count);
-  var accHsl = rgbToHsl(accentRgb);
-  var secHsl = rgbToHsl(secRgb);
-  var i, u, scaled, seg, frac, rgb;
+  var mode = HARMONY_STRATEGIES[harmony] ? harmony : "classic";
+  var strategy = HARMONY_STRATEGIES[mode];
 
-  if (harmony === "mixture") {
-    var mixAnchors = [];
-    if (Array.isArray(customAnchors) && customAnchors.length >= 3) {
-      for (i = 0; i < customAnchors.length; i++) {
-        mixAnchors.push(parseHexRgb(normalizeHex(customAnchors[i], "#7aa2f7")));
-      }
-    } else {
-      // Build a 5-color multi-hue mixture from accent + secondary + triadic/split hues
-      var h1 = accHsl.h;
-      var h2 = Math.abs(secHsl.h - h1) > 25 ? secHsl.h : (h1 + 110) % 360;
-      var h3 = (h1 + 210) % 360;
-      var h4 = (h2 + 150) % 360;
-      var sBase = clamp(Math.max(68, accHsl.s), 65, 98);
-      var lMid = lightBg ? 46 : clamp(accHsl.l, 52, 68);
-      var lHi = lightBg ? 32 : 84;
-      mixAnchors = [
-        hslToRgb(h2, sBase, lightBg ? 56 : 42),
-        hslToRgb(h3, sBase, lMid),
-        accentRgb,
-        hslToRgb(h4, sBase, lightBg ? 42 : 66),
-        mixRgb(hslToRgb((h1 + 45) % 360, 80, lHi), lightBg ? [20, 22, 30] : [255, 255, 255], 0.45)
-      ];
+  if (Array.isArray(customAnchors) && customAnchors.length >= 3) {
+    var customRgb = [];
+    for (var ci = 0; ci < customAnchors.length; ci++) {
+      customRgb.push(parseHexRgb(normalizeHex(customAnchors[ci], "#7aa2f7")));
     }
-    var mStops = [];
-    var segCount = mixAnchors.length - 1;
-    for (i = 0; i < N; i++) {
-      u = N > 1 ? i / (N - 1) : 1;
-      scaled = u * segCount;
-      seg = Math.min(segCount - 1, Math.floor(scaled));
-      frac = scaled - seg;
-      mStops.push(rgbToHex(mixRgb(mixAnchors[seg], mixAnchors[seg + 1], frac)));
-    }
-    return mStops;
+    return _interpolateWaypoints(customRgb, N, true);
   }
 
-  if (N === 5 && harmony !== "prism") {
+  if (strategy.sweepDeg > 0) {
+    var accLch = rgbToOklch(accentRgb);
+    var spanDeg = mode === "spectrum"
+      ? 360
+      : Math.max(240, Math.min(340, 240 + (N - 5) * 0.42));
+    var sweepStops = [];
+    for (var i = 0; i < N; i++) {
+      var u = N > 1 ? i / (N - 1) : 1;
+      var hue = (accLch.h + u * spanDeg) % 360;
+      var waveL = 0.04 * Math.sin(u * Math.PI * 2);
+      var L = lightBg
+        ? clamp(0.64 - u * 0.30 + waveL, 0.22, 0.72)
+        : clamp(0.52 + u * 0.30 + waveL, 0.42, 0.88);
+      var maxC = _maxSrgbChroma(L, hue);
+      var C = clamp(Math.max(strategy.chromaFloor, accLch.C), 0.06, maxC * 0.95);
+      sweepStops.push(oklchToHex(L, C, hue));
+    }
+    return sweepStops;
+  }
+
+  if (strategy.hueOffsets) {
+    var waypoints = _buildStrategyWaypoints(anchors, accentRgb, secRgb, strategy, lightBg);
+    return _interpolateWaypoints(waypoints, N, true);
+  }
+
+  if (N === 5) {
     return [
       rgbToHex(anchors[0]),
       rgbToHex(anchors[1]),
@@ -956,48 +1260,174 @@ function buildMultiStops(anchors, bgRgb, accentRgb, secRgb, harmony, count, ligh
     ];
   }
 
-  var stops = [];
-  for (i = 0; i < N; i++) {
-    u = N > 1 ? i / (N - 1) : 1;
-    if (harmony === "prism") {
-      // Full multi-hue spectrum across 240-330 deg regardless of set size (5..100)
-      var spanDeg = Math.max(240, Math.min(330, 240 + (N - 5) * 0.95));
-      var hue = (accHsl.h + u * spanDeg) % 360;
-      var sat = clamp(Math.max(70, accHsl.s), 65, 98);
-      var light = lightBg ? (62 - u * 34) : (48 + u * 26);
-      rgb = hslToRgb(hue, sat, light);
-    } else {
-      scaled = u * 4;
-      seg = Math.min(3, Math.floor(scaled));
-      frac = scaled - seg;
-      rgb = mixRgb(anchors[seg], anchors[seg + 1], frac);
-    }
-    stops.push(rgbToHex(rgb));
-  }
-  return stops;
+  return _interpolateWaypoints(anchors, N, strategy.multiHueMix);
 }
 
-function generateRandomMixtureSpec(colorCount) {
+var _BG_MODE_RANGES = {
+  oled:     { minL: 0.00, maxL: 0.035, minC: 0.000, maxC: 0.025 },
+  tinted:   { minL: 0.03, maxL: 0.130, minC: 0.010, maxC: 0.055 },
+  twilight: { minL: 0.12, maxL: 0.260, minC: 0.020, maxC: 0.085 },
+  daylight: { minL: 0.89, maxL: 0.965, minC: 0.005, maxC: 0.042 }
+};
+
+function generateRandom10MHex(options) {
+  var opts = options && typeof options === "object" ? options : {};
+  var h = Math.random() * 360;
+  if (opts.bgMode) {
+    var modeKey = opts.bgMode;
+    if (modeKey === "any") {
+      var roll = Math.random();
+      modeKey = roll < 0.38 ? "oled" : (roll < 0.70 ? "tinted" : (roll < 0.87 ? "twilight" : "daylight"));
+    }
+    var range = _BG_MODE_RANGES[modeKey] || _BG_MODE_RANGES.oled;
+    if (modeKey === "oled" && Math.random() < 0.45) return "#000000";
+    var bgL = range.minL + Math.random() * (range.maxL - range.minL);
+    var bgMaxC = _maxSrgbChroma(bgL, h);
+    var bgC = clamp(range.minC + Math.random() * (range.maxC - range.minC), 0, bgMaxC);
+    return oklchToHex(bgL, bgC, h);
+  }
+  var minL = opts.minLightness !== undefined ? clamp(Number(opts.minLightness), 0.12, 0.96) : 0.44;
+  var maxL = opts.maxLightness !== undefined ? clamp(Number(opts.maxLightness), minL, 0.96) : 0.88;
+  var L = minL + Math.random() * (maxL - minL);
+  var maxGamut = _maxSrgbChroma(L, h);
+  var minC = clamp(opts.minChroma !== undefined ? Number(opts.minChroma) : 0.06, 0, maxGamut);
+  var maxC = clamp(opts.maxChroma !== undefined ? Number(opts.maxChroma) : maxGamut, minC, maxGamut);
+  var C = minC + Math.random() * (maxC - minC);
+  return oklchToHex(L, C, h);
+}
+
+function generateRandomSpectrumSpec(colorCount, options) {
+  var opts = options && typeof options === "object" ? options : {};
   var count = clampColorCount(colorCount || 5);
-  var h0 = Math.floor(Math.random() * 360);
-  var h1 = (h0 + 65 + Math.floor(Math.random() * 45)) % 360;
-  var h2 = (h1 + 65 + Math.floor(Math.random() * 45)) % 360;
-  var h3 = (h2 + 65 + Math.floor(Math.random() * 45)) % 360;
-  var h4 = (h3 + 55 + Math.floor(Math.random() * 45)) % 360;
-  var darkBgChoices = ["#000000", "#000000", "#02050a", "#07030c", "#030a07", "#0a0705"];
-  var bgHex = darkBgChoices[Math.floor(Math.random() * darkBgChoices.length)];
-  var c0 = hslToHex(h0, 82 + Math.floor(Math.random() * 16), 46 + Math.floor(Math.random() * 12));
-  var c1 = hslToHex(h1, 84 + Math.floor(Math.random() * 14), 56 + Math.floor(Math.random() * 12));
-  var c2 = hslToHex(h2, 84 + Math.floor(Math.random() * 14), 60 + Math.floor(Math.random() * 12));
-  var c3 = hslToHex(h3, 82 + Math.floor(Math.random() * 16), 64 + Math.floor(Math.random() * 12));
-  var c4 = hslToHex(h4, 78 + Math.floor(Math.random() * 18), 76 + Math.floor(Math.random() * 10));
-  var usePrism = Math.random() > 0.65;
-  var spec = generatePaletteFromColors(bgHex, c2, c0, usePrism ? "prism" : "mixture", count, [c0, c1, c2, c3, c4]);
+  var harmony = (opts.harmony && opts.harmony !== "random" && HARMONY_MODES.indexOf(opts.harmony) !== -1)
+    ? opts.harmony
+    : HARMONY_MODES[Math.floor(Math.random() * HARMONY_MODES.length)];
+
+  var bgHex;
+  if (opts.lockBgHex && isValidHex(opts.lockBgHex)) {
+    bgHex = normalizeHex(opts.lockBgHex, "#000000");
+  } else {
+    var defaultBgRoll = Math.random();
+    var chosenBgMode = opts.bgMode || (defaultBgRoll < 0.52 ? "oled" : (defaultBgRoll < 0.84 ? "tinted" : "twilight"));
+    bgHex = generateRandom10MHex({ bgMode: chosenBgMode });
+  }
+  var lightBg = _srgbLuminance(bgHex) > 0.35;
+
+  var accentHex;
+  if (opts.lockAccentHex && isValidHex(opts.lockAccentHex)) {
+    accentHex = normalizeHex(opts.lockAccentHex, "#7aa2f7");
+  } else {
+    var bestHex = "#7aa2f7";
+    var bestContrast = 0;
+    for (var attempt = 0; attempt < 6; attempt++) {
+      var candH = opts.hueHint !== undefined
+        ? ((opts.hueHint + (Math.random() - 0.5) * 28) % 360 + 360) % 360
+        : Math.random() * 360;
+      var candL = lightBg ? (0.34 + Math.random() * 0.22) : (0.58 + Math.random() * 0.28);
+      var candMaxC = _maxSrgbChroma(candL, candH);
+      var candC = clamp(0.11 + Math.random() * Math.max(0.05, candMaxC - 0.11), 0.04, candMaxC * 0.96);
+      var cand = oklchToHex(candL, candC, candH);
+      var cr = wcagContrastRatio(bgHex, cand);
+      if (cr >= 4.5) {
+        bestHex = cand;
+        bestContrast = cr;
+        break;
+      }
+      if (cr > bestContrast) {
+        bestContrast = cr;
+        bestHex = cand;
+      }
+    }
+    accentHex = bestHex;
+  }
+
+  var secondaryHex;
+  if (opts.lockSecondaryHex && isValidHex(opts.lockSecondaryHex)) {
+    secondaryHex = normalizeHex(opts.lockSecondaryHex, accentHex);
+  } else {
+    var accLch = hexToOklch(accentHex);
+    var strat = HARMONY_STRATEGIES[harmony] || HARMONY_STRATEGIES.classic;
+    var baseOffset = strat.hueOffsets ? strat.hueOffsets[0] : (45 + Math.random() * 140);
+    var secH = ((accLch.h + baseOffset + (Math.random() - 0.5) * 20) % 360 + 360) % 360;
+    var secL = lightBg ? clamp(accLch.L + 0.04, 0.30, 0.60) : clamp(accLch.L - 0.04, 0.50, 0.84);
+    var secMaxC = _maxSrgbChroma(secL, secH);
+    var secC = clamp(Math.max(0.10, accLch.C * 0.9), 0.04, secMaxC * 0.95);
+    secondaryHex = oklchToHex(secL, secC, secH);
+  }
+
+  var spec = generatePaletteFromColors(bgHex, accentHex, secondaryHex, harmony, count);
+  spec.contrast = wcagContrastRatio(bgHex, spec.lit);
+  spec.oklchLabel = perceptualColorName(accentHex);
   return spec;
+}
+
+function generateRandomMixtureSpec(colorCount, options) {
+  var opts = options && typeof options === "object" ? options : {};
+  return generateRandomSpectrumSpec(colorCount, {
+    harmony: opts.harmony || "random",
+    bgMode: opts.bgMode,
+    lockBgHex: opts.lockBgHex,
+    lockAccentHex: opts.lockAccentHex,
+    lockSecondaryHex: opts.lockSecondaryHex
+  });
+}
+
+function generateRandomChooserBatch(batchSize, colorCount, options) {
+  var n = clamp(Math.round(Number(batchSize) || 12), 1, 48);
+  var count = clampColorCount(colorCount || 5);
+  var opts = options && typeof options === "object" ? options : {};
+  var batch = [];
+  var baseHue = Math.random() * 360;
+  var usedNames = {};
+  var stamp = Date.now().toString(36);
+
+  for (var i = 0; i < n; i++) {
+    var hueHint = (baseHue + i * (360 / n)) % 360;
+    var spec = generateRandomSpectrumSpec(count, {
+      harmony: opts.harmony || "random",
+      bgMode: opts.bgMode || "any",
+      lockBgHex: opts.lockBgHex,
+      lockAccentHex: opts.lockAccentHex,
+      lockSecondaryHex: opts.lockSecondaryHex,
+      hueHint: hueHint
+    });
+    var baseName = spec.oklchLabel || perceptualColorName(spec.accentHex);
+    var harmonyTag = spec.harmony.charAt(0).toUpperCase() + spec.harmony.slice(1);
+    var title = usedNames[baseName] ? (baseName + " " + harmonyTag) : baseName;
+    if (usedNames[title]) title = title + " #" + (i + 1);
+    usedNames[title] = true;
+
+    var cat = (spec.harmony === "spectrum" || spec.harmony === "complementary" || spec.harmony === "split"
+      || spec.harmony === "triadic" || spec.harmony === "tetradic" || spec.harmony === "analogous")
+      ? "spectrum"
+      : (spec.harmony === "prism" ? "prism" : (spec.harmony === "dualtone" || spec.harmony === "mixture" ? "dualtone" : "neon"));
+
+    batch.push({
+      id: "rnd-" + stamp + "-" + i,
+      name: title,
+      category: cat,
+      bg: spec.bg,
+      dim: spec.dim,
+      mid: spec.mid,
+      lit: spec.lit,
+      hover: spec.hover,
+      crest: spec.crest,
+      bgHex: spec.bgHex,
+      accentHex: spec.accentHex,
+      secondaryHex: spec.secondaryHex,
+      harmony: spec.harmony,
+      colorCount: spec.colorCount,
+      stops: spec.stops,
+      contrast: spec.contrast,
+      oklchLabel: spec.oklchLabel
+    });
+  }
+  return batch;
 }
 
 function generatePaletteFromColors(bgHex, accentHex, secondaryHex, harmonyMode, colorCount, customAnchors) {
   var mode = HARMONY_MODES.indexOf(harmonyMode) !== -1 ? harmonyMode : "classic";
+  var strategy = HARMONY_STRATEGIES[mode];
   var count = clampColorCount(colorCount);
   var bgRgb = parseHexRgb(normalizeHex(bgHex, "#000000"));
   var litRgb = parseHexRgb(normalizeHex(accentHex, "#7aa2f7"));
@@ -1006,32 +1436,15 @@ function generatePaletteFromColors(bgHex, accentHex, secondaryHex, harmonyMode, 
   var crestTarget = lightBg ? [22, 24, 32] : [255, 255, 255];
 
   var dimRgb, midRgb, hoverRgb, crestRgb;
-  if (mode === "dualtone") {
-    dimRgb = mixRgb(bgRgb, secRgb, lightBg ? 0.45 : 0.48);
-    midRgb = secRgb;
-    hoverRgb = mixRgb(litRgb, crestTarget, 0.28);
-    crestRgb = mixRgb(litRgb, crestTarget, 0.62);
-  } else if (mode === "prism" || mode === "mixture") {
-    dimRgb = secRgb;
-    midRgb = mixRgb(secRgb, litRgb, 0.5);
-    hoverRgb = mixRgb(litRgb, crestTarget, 0.25);
-    crestRgb = mixRgb(litRgb, crestTarget, 0.55);
-  } else if (mode === "neon") {
-    dimRgb = mixRgb(bgRgb, litRgb, 0.34);
-    midRgb = mixRgb(bgRgb, litRgb, 0.72);
-    hoverRgb = mixRgb(litRgb, crestTarget, 0.34);
-    crestRgb = mixRgb(litRgb, crestTarget, 0.68);
-  } else if (mode === "subtle") {
-    dimRgb = mixRgb(bgRgb, litRgb, 0.16);
-    midRgb = mixRgb(bgRgb, litRgb, 0.42);
-    hoverRgb = mixRgb(litRgb, crestTarget, 0.24);
-    crestRgb = mixRgb(litRgb, crestTarget, 0.50);
+  if (strategy.useSec) {
+    dimRgb = mode === "dualtone" ? mixOklab(bgRgb, secRgb, strategy.dimT) : secRgb;
+    midRgb = strategy.midT >= 1 ? secRgb : mixOklch(secRgb, litRgb, strategy.midT);
   } else {
-    dimRgb = mixRgb(bgRgb, litRgb, 0.28);
-    midRgb = mixRgb(bgRgb, litRgb, 0.62);
-    hoverRgb = mixRgb(litRgb, crestTarget, 0.32);
-    crestRgb = mixRgb(litRgb, crestTarget, 0.62);
+    dimRgb = mixOklab(bgRgb, litRgb, strategy.dimT);
+    midRgb = mixOklab(bgRgb, litRgb, strategy.midT);
   }
+  hoverRgb = mixOklab(litRgb, crestTarget, strategy.hoverT);
+  crestRgb = mixOklab(litRgb, crestTarget, strategy.crestT);
 
   var anchors = [dimRgb, midRgb, litRgb, hoverRgb, crestRgb];
   var stops = buildMultiStops(anchors, bgRgb, litRgb, secRgb, mode, count, lightBg, customAnchors);
@@ -1066,7 +1479,7 @@ function buildPaletteObject(spec, errorColor) {
       stopsHex.push(normalizeHex(spec.stops[si], "#7aa2f7"));
     }
     count = stopsHex.length;
-  } else if (spec.bg && spec.dim && spec.mid && spec.lit && spec.hover && spec.crest && count === 5 && spec.harmony !== "prism") {
+  } else if (spec.bg && spec.dim && spec.mid && spec.lit && spec.hover && spec.crest && count === 5 && spec.harmony !== "prism" && spec.harmony !== "spectrum" && spec.harmony !== "triadic" && spec.harmony !== "tetradic" && spec.harmony !== "analogous" && spec.harmony !== "complementary" && spec.harmony !== "split") {
     stopsHex = [
       normalizeHex(spec.dim, "#222e52"),
       normalizeHex(spec.mid, "#4963a5"),
@@ -1202,7 +1615,7 @@ function buildVariationEntry(id, name, category, bgHex, accentHex, secondaryHex,
   return spec;
 }
 
-var VARIATION_CATEGORIES = ["all", "neon", "dualtone", "prism", "atmospheric", "classics", "pastel"];
+var VARIATION_CATEGORIES = ["all", "neon", "dualtone", "prism", "spectrum", "atmospheric", "classics", "pastel"];
 
 function buildAllVariations() {
   var list = [];
@@ -1421,6 +1834,65 @@ function buildAllVariations() {
       var secHue = (hDeg + (fin.harm === "dualtone" ? 55 : 25)) % 360;
       var secHex = hslToHex(secHue, fin.sat, 58);
       pushEntry(buildVariationEntry(pid, pname, fin.cat, bgHex, accHex, secHex, fin.harm, 5));
+    }
+  }
+
+  // Perceptual OKLCH Harmonies & High-Density Spectrum Presets (up to 240 stops -> 400+ total)
+  var spectrumDensitySeeds = [
+    ["spectrum-full-240",   "240-Stop Full Spectrum",   "#000000", 264, 0.72, 0.22, "spectrum", 240],
+    ["spectrum-oled-200",   "200-Stop OLED Prism",      "#000000", 195, 0.74, 0.20, "spectrum", 200],
+    ["spectrum-aurora-160", "160-Stop Northern Aurora", "#02060c", 168, 0.75, 0.21, "spectrum", 160],
+    ["spectrum-synth-128",  "128-Stop Synth Continuum", "#06020b", 318, 0.70, 0.25, "spectrum", 128],
+    ["spectrum-solar-96",   "96-Stop Solar Flare",      "#090402", 48,  0.74, 0.20, "spectrum", 96],
+    ["spectrum-marine-80",  "80-Stop Abyssal Reef",     "#01080e", 215, 0.70, 0.20, "spectrum", 80],
+    ["spectrum-floral-64",  "64-Stop Luminous Bloom",   "#070308", 344, 0.72, 0.21, "spectrum", 64],
+    ["spectrum-day-240",    "240-Stop Daylight Prism",  "#f3f5f8", 240, 0.48, 0.18, "spectrum", 240],
+    ["spectrum-cyber-180",  "180-Stop Cyber Continuum", "#000000", 142, 0.76, 0.23, "spectrum", 180],
+    ["spectrum-amber-120",  "120-Stop Ember Arc",       "#080402", 62,  0.73, 0.20, "spectrum", 120],
+    ["spectrum-cobalt-72",  "72-Stop Ion Cascade",      "#02040b", 256, 0.70, 0.22, "spectrum", 72],
+    ["spectrum-pastel-48",  "48-Stop Silk Rainbow",     "#0b0910", 295, 0.80, 0.12, "spectrum", 48]
+  ];
+  for (var sp = 0; sp < spectrumDensitySeeds.length; sp++) {
+    var sd = spectrumDensitySeeds[sp];
+    var spAcc = oklchToHex(sd[4], Math.min(sd[5], _maxSrgbChroma(sd[4], sd[3]) * 0.94), sd[3]);
+    var spSec = oklchToHex(sd[4], Math.min(sd[5], _maxSrgbChroma(sd[4], (sd[3] + 120) % 360) * 0.94), (sd[3] + 120) % 360);
+    pushEntry(buildVariationEntry(sd[0], sd[1], "spectrum", sd[2], spAcc, spSec, sd[6], sd[7]));
+  }
+
+  var harmonyAtlas = [
+    { key: "comp",  harm: "complementary", label: "Complement",  offset: 180, count: 16 },
+    { key: "split", harm: "split",         label: "Split Triad", offset: 150, count: 24 },
+    { key: "triad", harm: "triadic",       label: "Triad",       offset: 120, count: 24 },
+    { key: "tetra", harm: "tetradic",      label: "Tetrad",      offset: 90,  count: 32 },
+    { key: "analg", harm: "analogous",     label: "Analogous",   offset: 35,  count: 16 }
+  ];
+  var oklchBasis = [
+    [15,  "Coral"],     [42,  "Vermilion"], [75,  "Amber"],     [110, "Citrine"],
+    [136, "Chartreuse"],[165, "Jade"],      [196, "Cyan"],      [228, "Cerulean"],
+    [262, "Cobalt"],    [292, "Violet"],    [322, "Magenta"],   [348, "Crimson"]
+  ];
+  for (var ha = 0; ha < harmonyAtlas.length; ha++) {
+    var hm = harmonyAtlas[ha];
+    for (var ob = 0; ob < oklchBasis.length; ob++) {
+      var oHue = oklchBasis[ob][0];
+      var oName = oklchBasis[ob][1];
+      var oL = 0.72;
+      var oMaxC = _maxSrgbChroma(oL, oHue);
+      var oAcc = oklchToHex(oL, Math.min(0.22, oMaxC * 0.92), oHue);
+      var sHue = (oHue + hm.offset) % 360;
+      var sMaxC = _maxSrgbChroma(oL, sHue);
+      var oSec = oklchToHex(oL, Math.min(0.22, sMaxC * 0.92), sHue);
+      var oBg = (ob % 3 === 0) ? "#000000" : oklchToHex(0.04, 0.015, oHue);
+      pushEntry(buildVariationEntry(
+        "oklch-" + hm.key + "-" + oName.toLowerCase(),
+        oName + " " + hm.label,
+        "spectrum",
+        oBg,
+        oAcc,
+        oSec,
+        hm.harm,
+        hm.count
+      ));
     }
   }
 

@@ -43,32 +43,60 @@ Item {
   property string pendingShellRaw: ""
   property real revealProgress: 1
 
-  // Studio / palette extension state
+  // Studio / palette extension & cohesive multi-target state
   property var liveOverrideSpec: null
   property string liveOverrideForPath: ""
   property string activePresetId: ""
   property string wordmarkOverride: "" // "", "on", "off"
   property string wordmarkTextOverride: ""
   property string preferredEtchMode: ""
+  property bool syncTogether: true
+  property var targets: ({ desktop: true, lockscreen: true, lukspage: true })
+  property var targetSpecs: ({ desktop: null, lockscreen: null, lukspage: null })
+  property var customVariations: []
   property var savedVariants: []
   property var variantByPath: ({})
   property bool busySavingWallpaper: false
   property int presetCycleIndex: 0
 
+  // Companion plugin discovery & boot-splash state
+  property bool lockscreenInstalled: false
+  property bool lockscreenEnabled: false
+  property bool lukspageInstalled: false
+  property bool lukspageEnabled: false
+  property bool lukspageBootHookActive: false
+  property bool busyPluginAction: false
+  property string pluginActionMessage: ""
+  property bool pluginActionError: false
+
   signal variantSaved(var entry, bool ok, string errorMessage)
   signal variantDeleted(string variantId)
+  signal pluginStateUpdated()
 
   readonly property bool sessionLocked: !!(root.shell && root.shell.sessionLocked)
   readonly property bool displaysBlanked: false
 
+  readonly property bool desktopTargetEnabled: !root.targets || root.targets.desktop !== false
+  readonly property var desktopTargetEntry: (!root.syncTogether && root.targetSpecs && root.targetSpecs.desktop)
+    ? root.targetSpecs.desktop
+    : null
   readonly property var activeVariantRecord: variantByPath[displayedBackground] || null
   readonly property var activeBundledMeta: Model.bundledMetaForPath(displayedBackground)
   readonly property string activeWordmarkText: {
+    if (!desktopTargetEnabled) return "OMARCHY"
+    if (desktopTargetEntry && desktopTargetEntry.wordmarkText) return Model.safeWordmarkText(desktopTargetEntry.wordmarkText)
     if (wordmarkTextOverride) return Model.safeWordmarkText(wordmarkTextOverride)
     if (activeVariantRecord && activeVariantRecord.wordmarkText) return Model.safeWordmarkText(activeVariantRecord.wordmarkText)
     return "OMARCHY"
   }
+  readonly property string activeEtchMode: {
+    if (!desktopTargetEnabled) return ""
+    if (desktopTargetEntry && desktopTargetEntry.etchMode) return desktopTargetEntry.etchMode
+    return preferredEtchMode
+  }
   readonly property var activeOverridePaletteSpec: {
+    if (!desktopTargetEnabled) return null
+    if (desktopTargetEntry && desktopTargetEntry.paletteSpec) return desktopTargetEntry.paletteSpec
     if (liveOverrideSpec && (!liveOverrideForPath || liveOverrideForPath === displayedBackground)) {
       return liveOverrideSpec
     }
@@ -115,8 +143,13 @@ Item {
   }
 
   function isCleanPixelField(path) {
-    if (wordmarkOverride === "off") return true
-    if (wordmarkOverride === "on") return false
+    if (desktopTargetEnabled && desktopTargetEntry && desktopTargetEntry.showWordmark !== undefined) {
+      return !desktopTargetEntry.showWordmark
+    }
+    if (desktopTargetEnabled) {
+      if (wordmarkOverride === "off") return true
+      if (wordmarkOverride === "on") return false
+    }
     var p = String(path || "")
     var rec = variantByPath[p]
     if (rec && rec.showWordmark !== undefined) return !rec.showWordmark
@@ -357,6 +390,44 @@ Item {
 
   // ---- Studio & Variant Persistence ----------------------------------------
 
+  function sanitizeTargetSpecEntry(raw) {
+    if (!raw || typeof raw !== "object") return null
+    var rawSpec = raw.paletteSpec && typeof raw.paletteSpec === "object" ? raw.paletteSpec : (raw.lit || raw.accentHex || Array.isArray(raw.stops) ? raw : null)
+    var pal = rawSpec ? Model.buildPaletteObject(rawSpec, Commons.Color.urgent).spec : null
+    var em = String(raw.etchMode || "")
+    return {
+      paletteSpec: pal,
+      showWordmark: raw.showWordmark !== false,
+      wordmarkText: Model.safeWordmarkText(raw.wordmarkText || "OMARCHY"),
+      etchMode: Model.ETCH_MODES.indexOf(em) !== -1 ? em : "",
+      presetId: String(raw.presetId || "")
+    }
+  }
+
+  function sanitizeCustomVariationEntry(item, idx) {
+    if (!item || typeof item !== "object") return null
+    var pal = Model.buildPaletteObject(item, Commons.Color.urgent).spec
+    return {
+      id: String(item.id || ("custom-" + idx)),
+      name: Model.safePlainText(item.name || Model.perceptualColorName(pal.accentHex), 48),
+      category: String(item.category || "spectrum"),
+      bg: pal.bg,
+      dim: pal.dim,
+      mid: pal.mid,
+      lit: pal.lit,
+      hover: pal.hover,
+      crest: pal.crest,
+      bgHex: pal.bgHex,
+      accentHex: pal.accentHex,
+      secondaryHex: pal.secondaryHex,
+      harmony: pal.harmony,
+      colorCount: pal.colorCount,
+      stops: pal.stops,
+      contrast: Model.wcagContrastRatio(pal.bgHex, pal.lit),
+      oklchLabel: Model.perceptualColorName(pal.accentHex)
+    }
+  }
+
   function loadStateJson(raw) {
     var txt = String(raw || "").trim()
     if (!txt) return
@@ -376,6 +447,29 @@ Item {
       wordmarkTextOverride = wmt ? Model.safeWordmarkText(wmt) : ""
       var em = String(parsed.preferredEtchMode || "")
       preferredEtchMode = Model.ETCH_MODES.indexOf(em) !== -1 ? em : ""
+      if (parsed.syncTogether !== undefined) syncTogether = parsed.syncTogether !== false
+      if (parsed.targets && typeof parsed.targets === "object") {
+        targets = {
+          desktop: parsed.targets.desktop !== false,
+          lockscreen: parsed.targets.lockscreen !== false,
+          lukspage: parsed.targets.lukspage !== false
+        }
+      }
+      if (parsed.targetSpecs && typeof parsed.targetSpecs === "object") {
+        targetSpecs = {
+          desktop: sanitizeTargetSpecEntry(parsed.targetSpecs.desktop),
+          lockscreen: sanitizeTargetSpecEntry(parsed.targetSpecs.lockscreen),
+          lukspage: sanitizeTargetSpecEntry(parsed.targetSpecs.lukspage)
+        }
+      }
+      if (Array.isArray(parsed.customVariations)) {
+        var cv = []
+        for (var ci = 0; ci < parsed.customVariations.length && cv.length < 120; ci++) {
+          var cleanCv = sanitizeCustomVariationEntry(parsed.customVariations[ci], ci)
+          if (cleanCv) cv.push(cleanCv)
+        }
+        customVariations = cv
+      }
     } catch (e) {}
   }
 
@@ -436,12 +530,16 @@ Item {
 
   function persistStateJson() {
     writeJsonAtomic(stateJsonPath, {
+      syncTogether: syncTogether,
+      targets: targets,
       liveOverrideSpec: liveOverrideSpec,
       liveOverrideForPath: liveOverrideForPath,
       activePresetId: activePresetId,
       wordmarkOverride: wordmarkOverride,
       wordmarkTextOverride: wordmarkTextOverride,
-      preferredEtchMode: preferredEtchMode
+      preferredEtchMode: preferredEtchMode,
+      targetSpecs: targetSpecs,
+      customVariations: customVariations
     })
   }
 
@@ -449,35 +547,235 @@ Item {
     writeJsonAtomic(variantsJsonPath, list)
   }
 
-  function applyLivePalette(spec, showWordmark, presetId, etchMode, wmText) {
+  function _hex6Bare(hex, fallback) {
+    return Model.normalizeHex(hex, fallback).replace("#", "").toLowerCase()
+  }
+
+  function syncLuksSplashColors(pal, interactive) {
+    if (!pal) return
+    var bg6 = _hex6Bare(pal.bgHex || pal.bg, "#000000")
+    var fg6 = _hex6Bare(pal.crest || pal.hover || pal.lit, "#dce4ff")
+    var acc6 = _hex6Bare(pal.accentHex || pal.lit, "#7aa2f7")
+    var err6 = _hex6Bare(Model.rgbToHex(Model.colorObjToRgb(Commons.Color.urgent)), "#f7768e")
+    var script = interactive
+      ? 'if command -v omarchy-theme-set-splash-colors >/dev/null 2>&1; then omarchy-theme-set-splash-colors "$1" "$2" "$3" "$4"; fi'
+      : 'if command -v omarchy-theme-set-splash-colors >/dev/null 2>&1 && sudo -n -l -l /usr/bin/omarchy-theme-set-splash-colors "$1" "$2" "$3" "$4" 2>/dev/null | grep -q "!authenticate"; then sudo /usr/bin/omarchy-theme-set-splash-colors "$1" "$2" "$3" "$4" >/dev/null 2>&1 || true; fi'
+    Commons.Util.execArgv(["bash", "-c", script, "_", bg6, fg6, acc6, err6])
+  }
+
+  function applyLivePalette(spec, showWordmark, presetId, etchMode, wmText, targetScope) {
     var pal = Model.buildPaletteObject(spec, Commons.Color.urgent).spec
-    liveOverrideSpec = pal
-    liveOverrideForPath = displayedBackground
-    activePresetId = String(presetId || "")
-    if (showWordmark !== undefined && showWordmark !== null) {
-      wordmarkOverride = showWordmark ? "on" : "off"
-    }
-    if (wmText !== undefined && wmText !== null) {
-      wordmarkTextOverride = Model.safeWordmarkText(wmText)
-    }
-    if (etchMode && Model.ETCH_MODES.indexOf(etchMode) !== -1) {
-      preferredEtchMode = etchMode
-    }
-    persistStateJson()
-    if (!currentPixelFieldActive) {
-      var fallback = bundledWallpaperPath("1-omx-base-pixelfield.png")
-      if (fallback) chooseWallpaper(fallback, true)
+    var scope = String(targetScope || (syncTogether ? "all" : "desktop"))
+    var wmBool = (showWordmark !== undefined && showWordmark !== null) ? !!showWordmark : !currentPixelFieldClean
+    var safeWm = (wmText !== undefined && wmText !== null) ? Model.safeWordmarkText(wmText) : activeWordmarkText
+    var safeEtch = (etchMode && Model.ETCH_MODES.indexOf(etchMode) !== -1) ? etchMode : (preferredEtchMode || "laseretch")
+    var pId = String(presetId || "")
+
+    if (scope === "all" || syncTogether) {
+      liveOverrideSpec = pal
+      liveOverrideForPath = displayedBackground
+      activePresetId = pId
+      if (showWordmark !== undefined && showWordmark !== null) {
+        wordmarkOverride = wmBool ? "on" : "off"
+      }
+      if (wmText !== undefined && wmText !== null) {
+        wordmarkTextOverride = safeWm
+      }
+      if (etchMode && Model.ETCH_MODES.indexOf(etchMode) !== -1) {
+        preferredEtchMode = safeEtch
+      }
+      var nextSpecs = Object.assign({}, targetSpecs)
+      if (targets.desktop) nextSpecs.desktop = { paletteSpec: pal, showWordmark: wmBool, wordmarkText: safeWm, etchMode: safeEtch, presetId: pId }
+      if (targets.lockscreen) nextSpecs.lockscreen = { paletteSpec: pal, showWordmark: wmBool, wordmarkText: safeWm, etchMode: safeEtch, presetId: pId }
+      if (targets.lukspage) nextSpecs.lukspage = { paletteSpec: pal, showWordmark: wmBool, wordmarkText: safeWm, etchMode: safeEtch, presetId: pId }
+      targetSpecs = nextSpecs
+      persistStateJson()
+      if (targets.desktop && !currentPixelFieldActive) {
+        var fallbackAll = bundledWallpaperPath("1-omx-base-pixelfield.png")
+        if (fallbackAll) chooseWallpaper(fallbackAll, true)
+      }
+      if (targets.lukspage) syncLuksSplashColors(pal, false)
+    } else {
+      var perTarget = Object.assign({}, targetSpecs)
+      perTarget[scope] = {
+        paletteSpec: pal,
+        showWordmark: wmBool,
+        wordmarkText: safeWm,
+        etchMode: safeEtch,
+        presetId: pId
+      }
+      targetSpecs = perTarget
+      if (scope === "desktop") {
+        liveOverrideSpec = pal
+        liveOverrideForPath = displayedBackground
+        activePresetId = pId
+        wordmarkOverride = wmBool ? "on" : "off"
+        wordmarkTextOverride = safeWm
+        preferredEtchMode = safeEtch
+      }
+      persistStateJson()
+      if (scope === "desktop" && targets.desktop && !currentPixelFieldActive) {
+        var fallbackSingle = bundledWallpaperPath("1-omx-base-pixelfield.png")
+        if (fallbackSingle) chooseWallpaper(fallbackSingle, true)
+      }
+      if (scope === "lukspage") syncLuksSplashColors(pal, false)
     }
   }
 
-  function clearLiveOverride() {
-    liveOverrideSpec = null
-    liveOverrideForPath = ""
-    activePresetId = ""
-    wordmarkOverride = ""
-    wordmarkTextOverride = ""
-    preferredEtchMode = ""
+  function specForTarget(targetKey) {
+    var t = String(targetKey || "desktop")
+    if (!syncTogether && targetSpecs && targetSpecs[t] && targetSpecs[t].paletteSpec) {
+      return targetSpecs[t]
+    }
+    if (liveOverrideSpec) {
+      return {
+        paletteSpec: liveOverrideSpec,
+        showWordmark: wordmarkOverride !== "off",
+        wordmarkText: activeWordmarkText,
+        etchMode: preferredEtchMode || "laseretch",
+        presetId: activePresetId
+      }
+    }
+    return {
+      paletteSpec: activePalette && activePalette.spec ? activePalette.spec : null,
+      showWordmark: !currentPixelFieldClean,
+      wordmarkText: activeWordmarkText,
+      etchMode: preferredEtchMode || "laseretch",
+      presetId: activePresetId
+    }
+  }
+
+  function setSyncTogether(enabled) {
+    syncTogether = !!enabled
     persistStateJson()
+  }
+
+  function setTargetEnabled(targetName, enabled) {
+    var t = String(targetName || "")
+    if (t !== "desktop" && t !== "lockscreen" && t !== "lukspage") return
+    var next = Object.assign({}, targets)
+    next[t] = !!enabled
+    targets = next
+    persistStateJson()
+  }
+
+  function copyTargetSettings(fromTarget, toTarget) {
+    var src = specForTarget(fromTarget)
+    if (!src || !src.paletteSpec) return
+    applyLivePalette(src.paletteSpec, src.showWordmark, src.presetId, src.etchMode, src.wordmarkText, toTarget)
+  }
+
+  function addCustomVariation(spec, customName) {
+    if (!spec) return null
+    var pal = Model.buildPaletteObject(spec, Commons.Color.urgent).spec
+    var name = Model.safePlainText(customName || spec.name || Model.perceptualColorName(pal.accentHex), 48)
+    var id = "custom-" + Date.now().toString(36) + "-" + Math.floor(Math.random() * 1000)
+    var entry = sanitizeCustomVariationEntry({
+      id: id,
+      name: name,
+      category: spec.category || "spectrum",
+      bg: pal.bg, dim: pal.dim, mid: pal.mid, lit: pal.lit, hover: pal.hover, crest: pal.crest,
+      bgHex: pal.bgHex, accentHex: pal.accentHex, secondaryHex: pal.secondaryHex,
+      harmony: pal.harmony, colorCount: pal.colorCount, stops: pal.stops
+    }, 0)
+    var next = [entry].concat(customVariations || []).slice(0, 120)
+    customVariations = next
+    persistStateJson()
+    return entry
+  }
+
+  function removeCustomVariation(id) {
+    customVariations = (customVariations || []).filter(function(v) { return v.id !== id })
+    persistStateJson()
+  }
+
+  function clearLiveOverride(targetScope) {
+    var scope = String(targetScope || (syncTogether ? "all" : "desktop"))
+    if (scope === "all" || syncTogether) {
+      liveOverrideSpec = null
+      liveOverrideForPath = ""
+      activePresetId = ""
+      wordmarkOverride = ""
+      wordmarkTextOverride = ""
+      preferredEtchMode = ""
+      targetSpecs = ({ desktop: null, lockscreen: null, lukspage: null })
+    } else {
+      var perTarget = Object.assign({}, targetSpecs)
+      perTarget[scope] = null
+      targetSpecs = perTarget
+      if (scope === "desktop") {
+        liveOverrideSpec = null
+        liveOverrideForPath = ""
+        activePresetId = ""
+        wordmarkOverride = ""
+        wordmarkTextOverride = ""
+        preferredEtchMode = ""
+      }
+    }
+    persistStateJson()
+  }
+
+  function refreshPluginStates() {
+    if (!pluginProbeProc.running) pluginProbeProc.running = true
+  }
+
+  function installOrEnableSubPlugin(which, enableAfter) {
+    if (busyPluginAction) return
+    var lockSrc = resolvedLocalPath("plugins/omx-lockscreen-lfs")
+    var luksSrc = resolvedLocalPath("plugins/omx-lukspage")
+    var lockDest = configHome + "/plugins/linuxfruitsaladai.omx-lockscreen-lfs"
+    var luksDest = configHome + "/plugins/linuxfruitsaladai.omx-lukspage"
+    var doLock = (which === "lockscreen" || which === "both") ? "1" : "0"
+    var doLuks = (which === "lukspage" || which === "both") ? "1" : "0"
+    var doEnable = enableAfter ? "1" : "0"
+    var script = [
+      'set -euo pipefail',
+      'copy_plugin() {',
+      '  local src="$1" dest="$2"',
+      '  [[ -f "$src/manifest.json" ]] || { echo "Missing bundled plugin at $src" >&2; exit 1; }',
+      '  mkdir -p "$dest"',
+      '  find "$dest" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +',
+      '  for f in "$src"/*; do',
+      '    local b; b="$(basename "$f")"',
+      '    [[ "$b" == ".git" || "$b" == "assets" || "$b" == "preview.png" ]] && continue',
+      '    cp -a "$f" "$dest/$b"',
+      '  done',
+      '  omarchy plugin validate "$dest" >/dev/null',
+      '}',
+      '[[ "$1" == "1" ]] && copy_plugin "$4" "$5"',
+      '[[ "$2" == "1" ]] && copy_plugin "$6" "$7"',
+      'omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true',
+      'if [[ "$3" == "1" ]]; then',
+      '  if [[ "$1" == "1" ]]; then omarchy plugin enable linuxfruitsaladai.omx-lockscreen-lfs >/dev/null 2>&1 || true; fi',
+      '  if [[ "$2" == "1" ]]; then omarchy plugin enable linuxfruitsaladai.omx-lukspage >/dev/null 2>&1 || true; fi',
+      'fi',
+      'echo "OK"'
+    ].join("\n")
+    busyPluginAction = true
+    pluginActionError = false
+    pluginActionMessage = ""
+    pluginActionProc.command = ["bash", "-c", script, "_", doLock, doLuks, doEnable, lockSrc, lockDest, luksSrc, luksDest]
+    pluginActionProc.running = true
+  }
+
+  function setSubPluginEnabled(pluginId, enabled) {
+    if (busyPluginAction) return
+    var action = enabled ? "enable" : "disable"
+    busyPluginAction = true
+    pluginActionError = false
+    pluginActionMessage = ""
+    pluginActionProc.command = ["omarchy", "plugin", action, String(pluginId)]
+    pluginActionProc.running = true
+  }
+
+  function previewLockScreen() {
+    Commons.Util.execArgv(["omarchy-shell", "lock", "preview"])
+  }
+
+  function previewLuksPage() {
+    var installedPreview = configHome + "/plugins/linuxfruitsaladai.omx-lukspage/preview.sh"
+    var bundledPreview = resolvedLocalPath("plugins/omx-lukspage/preview.sh")
+    Commons.Util.execArgv(["bash", "-c", 'if [[ -x "$1" ]]; then exec bash "$1"; else exec bash "$2"; fi', "_", installedPreview, bundledPreview])
   }
 
   function toggleWordmarkMode() {
@@ -665,6 +963,50 @@ Item {
   }
 
   Process {
+    id: pluginProbeProc
+    command: [
+      "bash", "-c",
+      'plugins_json=$(omarchy plugin list --json 2>/dev/null || echo "[]"); ' +
+      'hook=0; [[ -f /etc/initcpio/install/omx-lukspage && -f /etc/mkinitcpio.conf.d/zz-omx-lukspage.conf && -f /usr/local/share/omx-lukspage/SHA256SUMS ]] && hook=1; ' +
+      'jq -nc --argjson list "$plugins_json" --argjson hook "$hook" \'' +
+      '{lockInstalled:(any($list[]; .id=="linuxfruitsaladai.omx-lockscreen-lfs")), ' +
+      'lockEnabled:(any($list[]; .id=="linuxfruitsaladai.omx-lockscreen-lfs" and .enabled)), ' +
+      'luksInstalled:(any($list[]; .id=="linuxfruitsaladai.omx-lukspage")), ' +
+      'luksEnabled:(any($list[]; .id=="linuxfruitsaladai.omx-lukspage" and .enabled)), ' +
+      'luksBootHook:($hook==1)}\''
+    ]
+    stdout: StdioCollector { id: pluginProbeOut; waitForEnd: true }
+    onExited: function(exitCode) {
+      if (exitCode !== 0) return
+      try {
+        var info = JSON.parse(String(pluginProbeOut.text || "{}"))
+        root.lockscreenInstalled = !!info.lockInstalled
+        root.lockscreenEnabled = !!info.lockEnabled
+        root.lukspageInstalled = !!info.luksInstalled
+        root.lukspageEnabled = !!info.luksEnabled
+        root.lukspageBootHookActive = !!info.luksBootHook
+        root.pluginStateUpdated()
+      } catch (e) {}
+    }
+  }
+
+  Process {
+    id: pluginActionProc
+    stderr: StdioCollector { id: pluginActionErr; waitForEnd: true }
+    onExited: function(exitCode) {
+      root.busyPluginAction = false
+      if (exitCode !== 0) {
+        root.pluginActionError = true
+        root.pluginActionMessage = Model.safePlainText(String(pluginActionErr.text || "Plugin action failed"), 90)
+      } else {
+        root.pluginActionError = false
+        root.pluginActionMessage = "Plugin state updated"
+      }
+      root.refreshPluginStates()
+    }
+  }
+
+  Process {
     id: sizeProbe
     property string path: ""
     stdout: StdioCollector { id: sizeProbeOut }
@@ -747,6 +1089,18 @@ Item {
     function openStudio(): void {
       root.openStudio()
     }
+
+    function previewLock(): void {
+      root.previewLockScreen()
+    }
+
+    function previewLuks(): void {
+      root.previewLuksPage()
+    }
+
+    function setSyncTogether(value: string): void {
+      root.setSyncTogether(value === "true" || value === "1")
+    }
   }
 
   Timer {
@@ -789,7 +1143,10 @@ Item {
     }
   }
 
-  Component.onCompleted: refreshBackground()
+  Component.onCompleted: {
+    refreshBackground()
+    refreshPluginStates()
+  }
 
   Variants {
     id: backgrounds
@@ -881,7 +1238,7 @@ Item {
             showWordmark: !panel.pixelFieldClean
             wordmarkText: root.activeWordmarkText
             overridePaletteSpec: root.activeOverridePaletteSpec
-            overrideEtchMode: root.preferredEtchMode
+            overrideEtchMode: root.activeEtchMode
           }
         }
       }

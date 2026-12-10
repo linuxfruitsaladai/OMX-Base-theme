@@ -7,7 +7,7 @@ import "PixelFieldModel.js" as Model
 // Ultra-low-RAM & low-CPU desktop PixelField ported from OMX-LockScreen-LFS.
 // - 1px-per-cell background Canvas (~68 KB VRAM) using horizontal run-length fillRect
 // - 3x-cell wordmark Canvas (~55 KB VRAM) repainted only during etch/shimmer/ripple
-// - Supports 5-100 color sets and live custom pixel wordmark text
+// - Supports 5-240 color sets across 12 perceptual OKLab/OKLCH harmonies and live custom pixel wordmark text
 Item {
   id: root
 
@@ -561,7 +561,7 @@ Item {
       var nStops = root.palette.colorCount || 5
       var errRole = root.palette.errorRole || (nStops + 1)
       var harm = (root.palette.spec && root.palette.spec.harmony) || "classic"
-      var multiColor = nStops > 5 || harm === "mixture" || harm === "prism"
+      var multiColor = nStops > 5 || harm === "mixture" || harm === "prism" || harm === "spectrum" || harm === "triadic" || harm === "tetradic" || harm === "analogous" || harm === "complementary" || harm === "split"
       var maxStopIdx = nStops - 1
       var vNoise = root.valueNoise
       var sLut = root.sinLut
@@ -764,7 +764,7 @@ Item {
       var nStops = root.palette.colorCount || 5
       var errRole = root.palette.errorRole || (nStops + 1)
       var harm = (root.palette.spec && root.palette.spec.harmony) || "classic"
-      var multiColor = nStops > 5 || harm === "mixture" || harm === "prism"
+      var multiColor = nStops > 5 || harm === "mixture" || harm === "prism" || harm === "spectrum" || harm === "triadic" || harm === "tetradic" || harm === "analogous" || harm === "complementary" || harm === "split"
       var maxStopIdx = nStops - 1
       var sLut = root.sinLut
       var sLutMask = Model.SIN_LUT_SIZE - 1
@@ -864,7 +864,7 @@ Item {
           finalRole = boost > 0.45 ? 5 : (boost > 0.12 ? 4 : pt.role)
         } else {
           var baseU = Math.min(1, Math.max(0, pt.colNorm * 0.62 + pt.rowNorm * 0.38))
-          var boostedU = (harm === "mixture" || harm === "prism")
+          var boostedU = (harm === "mixture" || harm === "prism" || harm === "spectrum")
             ? ((baseU + boost * 0.32) % 1.0)
             : Math.min(1, baseU + boost * 0.45)
           finalRole = 1 + Math.round(boostedU * maxStopIdx)

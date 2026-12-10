@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render an ultra-compact indexed PixelField wallpaper PNG (5-100 colors + custom wordmark)."""
+"""Render an ultra-compact indexed PixelField wallpaper PNG (5-240 colors + custom wordmark)."""
 
 import argparse
 import math
@@ -120,6 +120,250 @@ def parse_hex_rgb(value: str) -> tuple[int, int, int]:
     return (n >> 16) & 255, (n >> 8) & 255, n & 255
 
 
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return lo if v < lo else (hi if v > hi else v)
+
+
+def _cbrt_signed(x: float) -> float:
+    return -((-x) ** (1.0 / 3.0)) if x < 0.0 else (x ** (1.0 / 3.0))
+
+
+def srgb_to_linear(c: float) -> float:
+    u = _clamp(c, 0.0, 1.0)
+    return u / 12.92 if u <= 0.04045 else ((u + 0.055) / 1.055) ** 2.4
+
+
+def linear_to_srgb(c: float) -> float:
+    u = _clamp(c, 0.0, 1.0)
+    return u * 12.92 if u <= 0.0031308 else 1.055 * (u ** (1.0 / 2.4)) - 0.055
+
+
+def rgb_to_oklab(rgb: tuple[int, int, int]) -> tuple[float, float, float]:
+    r = srgb_to_linear(rgb[0] / 255.0)
+    g = srgb_to_linear(rgb[1] / 255.0)
+    b = srgb_to_linear(rgb[2] / 255.0)
+    l = _cbrt_signed(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    m = _cbrt_signed(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    s = _cbrt_signed(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    return (
+        0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+        1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+        0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
+    )
+
+
+def _oklab_to_linear_srgb(L: float, a: float, b: float) -> tuple[float, float, float]:
+    l_ = L + 0.3963377774 * a + 0.2158037573 * b
+    m_ = L - 0.1055613458 * a - 0.0638541728 * b
+    s_ = L - 0.0894841775 * a - 1.2914855480 * b
+    l = l_ * l_ * l_
+    m = m_ * m_ * m_
+    s = s_ * s_ * s_
+    return (
+        +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+        -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+        -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s,
+    )
+
+
+def _in_linear_gamut(lin: tuple[float, float, float]) -> bool:
+    eps = 1e-5
+    return (
+        -eps <= lin[0] <= 1.0 + eps
+        and -eps <= lin[1] <= 1.0 + eps
+        and -eps <= lin[2] <= 1.0 + eps
+    )
+
+
+def oklab_to_rgb(lab: tuple[float, float, float]) -> tuple[int, int, int]:
+    L, a, b = _clamp(lab[0], 0.0, 1.0), lab[1], lab[2]
+    if L <= 0.0:
+        return (0, 0, 0)
+    if L >= 1.0:
+        return (255, 255, 255)
+    lin = _oklab_to_linear_srgb(L, a, b)
+    if not _in_linear_gamut(lin):
+        C = math.hypot(a, b)
+        if C > 1e-6:
+            lo, hi = 0.0, C
+            ua, ub = a / C, b / C
+            for _ in range(12):
+                mid = (lo + hi) * 0.5
+                if _in_linear_gamut(_oklab_to_linear_srgb(L, mid * ua, mid * ub)):
+                    lo = mid
+                else:
+                    hi = mid
+            lin = _oklab_to_linear_srgb(L, lo * ua, lo * ub)
+    return (
+        int(_clamp(round(linear_to_srgb(lin[0]) * 255.0), 0, 255)),
+        int(_clamp(round(linear_to_srgb(lin[1]) * 255.0), 0, 255)),
+        int(_clamp(round(linear_to_srgb(lin[2]) * 255.0), 0, 255)),
+    )
+
+
+def oklab_to_oklch(lab: tuple[float, float, float]) -> tuple[float, float, float]:
+    L, a, b = _clamp(lab[0], 0.0, 1.0), lab[1], lab[2]
+    C = math.hypot(a, b)
+    h = 0.0 if C < 1e-7 else (math.degrees(math.atan2(b, a)) % 360.0)
+    return L, C, h
+
+
+def oklch_to_oklab(lch: tuple[float, float, float]) -> tuple[float, float, float]:
+    L, C, h = _clamp(lch[0], 0.0, 1.0), max(0.0, lch[1]), math.radians(lch[2] % 360.0)
+    return L, C * math.cos(h), C * math.sin(h)
+
+
+def oklch_to_rgb(lch: tuple[float, float, float]) -> tuple[int, int, int]:
+    return oklab_to_rgb(oklch_to_oklab(lch))
+
+
+def _max_srgb_chroma(L: float, h_deg: float) -> float:
+    lc = _clamp(L, 0.0, 1.0)
+    if lc <= 1e-4 or lc >= 0.9999:
+        return 0.0
+    rad = math.radians(h_deg % 360.0)
+    cos_h, sin_h = math.cos(rad), math.sin(rad)
+    lo, hi = 0.0, 0.42
+    for _ in range(12):
+        mid = (lo + hi) * 0.5
+        if _in_linear_gamut(_oklab_to_linear_srgb(lc, mid * cos_h, mid * sin_h)):
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def mix_oklab(a_rgb: tuple[int, int, int], b_rgb: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    u = _clamp(t, 0.0, 1.0)
+    if u <= 0.0:
+        return a_rgb
+    if u >= 1.0:
+        return b_rgb
+    la = rgb_to_oklab(a_rgb)
+    lb = rgb_to_oklab(b_rgb)
+    return oklab_to_rgb((
+        la[0] + (lb[0] - la[0]) * u,
+        la[1] + (lb[1] - la[1]) * u,
+        la[2] + (lb[2] - la[2]) * u,
+    ))
+
+
+def mix_oklch(a_rgb: tuple[int, int, int], b_rgb: tuple[int, int, int], t: float) -> tuple[int, int, int]:
+    u = _clamp(t, 0.0, 1.0)
+    if u <= 0.0:
+        return a_rgb
+    if u >= 1.0:
+        return b_rgb
+    L1, C1, h1 = oklab_to_oklch(rgb_to_oklab(a_rgb))
+    L2, C2, h2 = oklab_to_oklch(rgb_to_oklab(b_rgb))
+    L = L1 + (L2 - L1) * u
+    C = C1 + (C2 - C1) * u
+    if C1 < 0.008 and C2 < 0.008:
+        h = 0.0
+    elif C1 < 0.008:
+        h = h2
+    elif C2 < 0.008:
+        h = h1
+    else:
+        dh = ((h2 - h1 + 540.0) % 360.0) - 180.0
+        h = (h1 + dh * u) % 360.0
+    return oklch_to_rgb((L, C, h))
+
+
+HARMONY_MODES = (
+    "classic", "dualtone", "mixture", "prism", "neon", "subtle",
+    "complementary", "split", "triadic", "tetradic", "analogous", "spectrum",
+)
+
+HARMONY_STRATEGIES = {
+    "classic":       {"dim_t": 0.28, "mid_t": 0.62, "hover_t": 0.32, "crest_t": 0.62, "use_sec": False, "offsets": None,              "sweep": 0.0,   "chroma": 0.08, "oklch_mix": False},
+    "neon":          {"dim_t": 0.34, "mid_t": 0.72, "hover_t": 0.34, "crest_t": 0.68, "use_sec": False, "offsets": None,              "sweep": 0.0,   "chroma": 0.16, "oklch_mix": False},
+    "subtle":        {"dim_t": 0.16, "mid_t": 0.42, "hover_t": 0.24, "crest_t": 0.50, "use_sec": False, "offsets": None,              "sweep": 0.0,   "chroma": 0.04, "oklch_mix": False},
+    "dualtone":      {"dim_t": 0.48, "mid_t": 1.00, "hover_t": 0.28, "crest_t": 0.62, "use_sec": True,  "offsets": None,              "sweep": 0.0,   "chroma": 0.11, "oklch_mix": True},
+    "complementary": {"dim_t": 0.45, "mid_t": 0.50, "hover_t": 0.26, "crest_t": 0.58, "use_sec": True,  "offsets": (180, 180, 0, 15), "sweep": 0.0,   "chroma": 0.13, "oklch_mix": True},
+    "split":         {"dim_t": 0.44, "mid_t": 0.50, "hover_t": 0.26, "crest_t": 0.56, "use_sec": True,  "offsets": (150, 210, 0, 24), "sweep": 0.0,   "chroma": 0.13, "oklch_mix": True},
+    "triadic":       {"dim_t": 0.46, "mid_t": 0.50, "hover_t": 0.25, "crest_t": 0.56, "use_sec": True,  "offsets": (120, 240, 0, 35), "sweep": 0.0,   "chroma": 0.14, "oklch_mix": True},
+    "tetradic":      {"dim_t": 0.46, "mid_t": 0.50, "hover_t": 0.25, "crest_t": 0.55, "use_sec": True,  "offsets": (90, 180, 270, 0), "sweep": 0.0,   "chroma": 0.14, "oklch_mix": True},
+    "analogous":     {"dim_t": 0.42, "mid_t": 0.55, "hover_t": 0.26, "crest_t": 0.58, "use_sec": True,  "offsets": (-35, 0, 35, 65),  "sweep": 0.0,   "chroma": 0.12, "oklch_mix": True},
+    "mixture":       {"dim_t": 0.46, "mid_t": 0.50, "hover_t": 0.25, "crest_t": 0.55, "use_sec": True,  "offsets": (110, 210, 0, 45), "sweep": 0.0,   "chroma": 0.14, "oklch_mix": True},
+    "prism":         {"dim_t": 0.45, "mid_t": 0.50, "hover_t": 0.25, "crest_t": 0.55, "use_sec": True,  "offsets": None,              "sweep": 240.0, "chroma": 0.15, "oklch_mix": True},
+    "spectrum":      {"dim_t": 0.45, "mid_t": 0.50, "hover_t": 0.25, "crest_t": 0.55, "use_sec": True,  "offsets": None,              "sweep": 360.0, "chroma": 0.16, "oklch_mix": True},
+}
+
+
+def generate_oklab_stops(
+    bg_rgb: tuple[int, int, int],
+    accent_rgb: tuple[int, int, int],
+    sec_rgb: tuple[int, int, int],
+    harmony: str = "classic",
+    count: int = 5,
+) -> list[tuple[int, int, int]]:
+    n = max(5, min(240, int(count)))
+    mode = harmony if harmony in HARMONY_STRATEGIES else "classic"
+    strat = HARMONY_STRATEGIES[mode]
+    light_bg = (bg_rgb[0] * 299 + bg_rgb[1] * 587 + bg_rgb[2] * 114) / 255000.0 > 0.5
+    crest_target = (22, 24, 32) if light_bg else (255, 255, 255)
+
+    acc_L, acc_C, acc_h = oklab_to_oklch(rgb_to_oklab(accent_rgb))
+    sec_L, sec_C, sec_h = oklab_to_oklch(rgb_to_oklab(sec_rgb))
+
+    if strat["sweep"] > 0.0:
+        span_deg = 360.0 if mode == "spectrum" else max(240.0, min(340.0, 240.0 + (n - 5) * 0.42))
+        stops: list[tuple[int, int, int]] = []
+        for i in range(n):
+            u = i / (n - 1) if n > 1 else 1.0
+            hue = (acc_h + u * span_deg) % 360.0
+            wave_l = 0.04 * math.sin(u * math.pi * 2.0)
+            L = _clamp(0.64 - u * 0.30 + wave_l, 0.22, 0.72) if light_bg else _clamp(0.52 + u * 0.30 + wave_l, 0.42, 0.88)
+            max_c = _max_srgb_chroma(L, hue)
+            C = _clamp(max(strat["chroma"], acc_C), 0.06, max_c * 0.95)
+            stops.append(oklch_to_rgb((L, C, hue)))
+        return stops
+
+    if strat["offsets"]:
+        offsets = strat["offsets"]
+        base_l = _clamp(acc_L, 0.36, 0.58) if light_bg else _clamp(acc_L, 0.56, 0.78)
+        base_c = max(strat["chroma"], acc_C)
+        use_custom_sec = abs(((sec_h - acc_h + 540.0) % 360.0) - 180.0) > 20.0 and sec_C > 0.04
+        waypoints: list[tuple[int, int, int]] = []
+        for idx, off in enumerate(offsets):
+            if idx == 0 and use_custom_sec:
+                waypoints.append(sec_rgb)
+            elif off == 0:
+                waypoints.append(accent_rgb)
+            else:
+                h = (acc_h + off) % 360.0
+                l_shift = (0.08 - idx * 0.04) if light_bg else (-0.08 + idx * 0.055)
+                l = _clamp(base_l + l_shift, 0.24 if light_bg else 0.44, 0.68 if light_bg else 0.86)
+                c = min(base_c, _max_srgb_chroma(l, h) * 0.94)
+                waypoints.append(oklch_to_rgb((l, c, h)))
+        waypoints.append(mix_oklab(waypoints[-1], crest_target, 0.48))
+        mix_fn = mix_oklch
+    else:
+        if strat["use_sec"]:
+            dim_rgb = mix_oklab(bg_rgb, sec_rgb, strat["dim_t"]) if mode == "dualtone" else sec_rgb
+            mid_rgb = sec_rgb if strat["mid_t"] >= 1.0 else mix_oklch(sec_rgb, accent_rgb, strat["mid_t"])
+        else:
+            dim_rgb = mix_oklab(bg_rgb, accent_rgb, strat["dim_t"])
+            mid_rgb = mix_oklab(bg_rgb, accent_rgb, strat["mid_t"])
+        hover_rgb = mix_oklab(accent_rgb, crest_target, strat["hover_t"])
+        crest_rgb = mix_oklab(accent_rgb, crest_target, strat["crest_t"])
+        waypoints = [dim_rgb, mid_rgb, accent_rgb, hover_rgb, crest_rgb]
+        if n == 5:
+            return waypoints
+        mix_fn = mix_oklch if strat["oklch_mix"] else mix_oklab
+
+    seg_count = len(waypoints) - 1
+    out: list[tuple[int, int, int]] = []
+    for i in range(n):
+        u = i / (n - 1) if n > 1 else 1.0
+        scaled = u * seg_count
+        seg = min(seg_count - 1, int(scaled))
+        frac = scaled - seg
+        out.append(mix_fn(waypoints[seg], waypoints[seg + 1], frac))
+    return out
+
+
 def sanitize_wordmark_text(raw: str) -> str:
     cleaned = re.sub(r"[^A-Z0-9\-_.:/+!?*# ]+", "", (raw or "").upper())
     cleaned = re.sub(r"\s+", " ", cleaned).strip()[:24].strip()
@@ -193,11 +437,14 @@ def role_from_norm(u: float, n_stops: int) -> int:
     return 1 + min(n_stops - 1, int(u_c * (n_stops - 1) + 0.5))
 
 
-def render_grid(width: int, height: int, show_wordmark: bool, wordmark_text: str, n_stops: int) -> tuple[bytearray, int]:
+def render_grid(width: int, height: int, show_wordmark: bool, wordmark_text: str, n_stops: int, harmony: str = "classic") -> tuple[bytearray, int]:
     v_noise = build_value_noise(VALUE_SEED)
     h_noise = build_hash_noise(HASH_SEED)
 
     wm_w, wm_h, wm_rows = build_wordmark_rows(wordmark_text)
+    multi_color = n_stops > 5 or harmony in (
+        "mixture", "prism", "spectrum", "triadic", "tetradic", "analogous", "complementary", "split"
+    )
 
     wm_width = max(1.0, min(0.88 * (width - 48.0), 896.0))
     cell_size = max(4.0, min(18.0, wm_width / wm_w))
@@ -247,12 +494,12 @@ def render_grid(width: int, height: int, show_wordmark: bool, wordmark_text: str
             gc = z + col_idx
             idx = row_idx * cols + col_idx
             if is_wm_row and 0 <= gc < wm_w and wm_rows[gr][gc] == "1":
-                if n_stops == 5 and wm_h == WORDMARK_HEIGHT:
+                if not multi_color and wm_h == WORDMARK_HEIGHT:
                     grid_out[idx] = WORDMARK_ROW_ROLES[gr]
                 else:
                     r_norm = 1.0 - (gr / max(1, wm_h - 1))
                     c_norm = gc / max(1, wm_w - 1)
-                    grad_u = min(1.0, max(0.0, r_norm * 0.65 + c_norm * 0.35))
+                    grad_u = min(1.0, max(0.0, r_norm * 0.38 + c_norm * 0.62)) if multi_color else min(1.0, max(0.0, r_norm * 0.65 + c_norm * 0.35))
                     grid_out[idx] = role_from_norm(grad_u, n_stops)
                 continue
 
@@ -273,10 +520,10 @@ def render_grid(width: int, height: int, show_wordmark: bool, wordmark_text: str
                 n_val = 0.6 * v_noise[r1 + c1] + 0.4 * v_noise[r2 + c2]
                 sparkle = 0.5 + 0.5 * math.sin(t_sec * 1.1 + h_noise[(gr * 37 + gc * 11) & 4095] * math.pi * 2.0)
                 if fade * (0.3 + 0.52 * n_val * n_val + 0.18 * sparkle) > thresh:
-                    if n_stops == 5:
+                    if not multi_color:
                         role = 1
                     else:
-                        role = role_from_norm(0.35 * n_val + 0.2 * hv, n_stops)
+                        role = role_from_norm(0.55 * n_val + 0.45 * hv, n_stops)
 
             dx1 = cx - orb1_x
             d1_sq = dx1 * dx1 + dy1_sq
@@ -284,7 +531,7 @@ def render_grid(width: int, height: int, show_wordmark: bool, wordmark_text: str
                 lf1 = 1.0 - d1_sq / reach1_sq
                 lstr1 = lf1 * lf1 * 0.70
                 if lstr1 * 0.6 > thresh or role > 0:
-                    if n_stops == 5:
+                    if not multi_color:
                         r_orb = 3 if lstr1 > 0.34 else (2 if lstr1 > 0.1 else 1)
                     else:
                         r_orb = role_from_norm(min(1.0, 0.2 + lstr1 * 1.15), n_stops)
@@ -297,7 +544,7 @@ def render_grid(width: int, height: int, show_wordmark: bool, wordmark_text: str
                 lf2 = 1.0 - d2_sq / reach2_sq
                 lstr2 = lf2 * lf2 * 0.45
                 if lstr2 * 0.6 > thresh or role > 0:
-                    if n_stops == 5:
+                    if not multi_color:
                         r_orb2 = 3 if lstr2 > 0.34 else (2 if lstr2 > 0.1 else 1)
                     else:
                         r_orb2 = role_from_norm(min(1.0, 0.2 + lstr2 * 1.15), n_stops)
@@ -376,7 +623,11 @@ def write_indexed_png(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Render an OMX-Base PixelField PNG wallpaper.")
     parser.add_argument("--bg", required=True)
-    parser.add_argument("--stops", default="", help="Comma-separated 5..100 hex stop colors")
+    parser.add_argument("--stops", default="", help="Comma-separated 5..240 hex stop colors")
+    parser.add_argument("--harmony", default="", help="Optional harmony mode (classic, dualtone, mixture, prism, neon, subtle, complementary, split, triadic, tetradic, analogous, spectrum)")
+    parser.add_argument("--count", type=int, default=0, help="Optional stop count (5..240) when generating stops via OKLab/OKLCH")
+    parser.add_argument("--accent", default="", help="Optional accent hex color for perceptual stop generation")
+    parser.add_argument("--secondary", default="", help="Optional secondary hex color for perceptual stop generation")
     parser.add_argument("--dim", default="")
     parser.add_argument("--mid", default="")
     parser.add_argument("--lit", default="")
@@ -392,16 +643,35 @@ def main() -> int:
     width = max(320, min(7680, args.width))
     height = max(200, min(4320, args.height))
     show_wm = args.wordmark in ("1", "true")
+    bg_rgb = parse_hex_rgb(args.bg)
+    harmony = args.harmony.strip().lower() if args.harmony.strip() else "classic"
+    if harmony not in HARMONY_STRATEGIES:
+        harmony = "classic"
 
     if args.stops.strip():
-        stop_hexes = [s.strip() for s in args.stops.split(",") if s.strip()][:100]
+        stop_hexes = [s.strip() for s in args.stops.split(",") if s.strip()][:240]
+        if len(stop_hexes) < 5:
+            raise ValueError("Need at least 5 stop colors")
+        stop_rgbs = [parse_hex_rgb(h) for h in stop_hexes]
     else:
-        stop_hexes = [args.dim, args.mid, args.lit, args.hover, args.crest]
-    if len(stop_hexes) < 5:
-        raise ValueError("Need at least 5 stop colors")
+        role_hexes = [args.dim, args.mid, args.lit, args.hover, args.crest]
+        has_all_roles = all(h.strip() for h in role_hexes)
+        req_count = max(5, min(240, args.count)) if args.count > 0 else (240 if harmony == "spectrum" else (64 if harmony == "prism" else 5))
+        if has_all_roles and not args.harmony.strip() and req_count == 5:
+            stop_rgbs = [parse_hex_rgb(h) for h in role_hexes]
+        else:
+            acc_hex = args.accent.strip() or args.lit.strip() or "#7aa2f7"
+            sec_hex = args.secondary.strip() or args.mid.strip() or acc_hex
+            stop_rgbs = generate_oklab_stops(
+                bg_rgb,
+                parse_hex_rgb(acc_hex),
+                parse_hex_rgb(sec_hex),
+                harmony=harmony,
+                count=req_count,
+            )
 
-    palette = [parse_hex_rgb(args.bg)] + [parse_hex_rgb(h) for h in stop_hexes]
-    raw, bit_depth = render_grid(width, height, show_wm, args.text, len(stop_hexes))
+    palette = [bg_rgb] + stop_rgbs[:240]
+    raw, bit_depth = render_grid(width, height, show_wm, args.text, len(palette) - 1, harmony=harmony)
     write_indexed_png(args.out, width, height, bit_depth, palette, raw)
     return 0
 

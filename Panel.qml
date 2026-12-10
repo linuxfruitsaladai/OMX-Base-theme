@@ -16,9 +16,10 @@ Item {
   property var service: null
 
   property bool opened: false
-  property int activeTab: 0 // 0 = Variations (320+), 1 = Creator, 2 = Wallpapers
+  property int activeTab: 0 // 0 = Variations, 1 = 10M Chooser, 2 = Creator, 3 = Wallpapers, 4 = Plugins
   property string activeCategory: "all"
   property string searchQuery: ""
+  property string editingTarget: "all" // "all" | "desktop" | "lockscreen" | "lukspage"
 
   // Draft palette state edited in the studio
   property string draftName: ""
@@ -53,11 +54,13 @@ Item {
     draftCustomAnchors
   )
   readonly property var draftPaletteObj: Model.buildPaletteObject(draftPaletteSpec, Commons.Color.urgent)
+  readonly property real draftContrast: Model.wcagContrastRatio(draftBgHex, draftPaletteObj.hexes[3] || draftAccentHex)
+  readonly property string draftPerceptualName: Model.perceptualColorName(draftAccentHex)
 
-  // Sample up to 24 evenly spaced stops for the compact strip preview
+  // Sample up to 32 evenly spaced stops for the compact strip preview
   readonly property var previewSwatches: {
     var stops = draftPaletteObj.stops || []
-    var maxSw = 24
+    var maxSw = 32
     if (stops.length <= maxSw) return stops
     var out = []
     for (var i = 0; i < maxSw; i++) {
@@ -67,8 +70,13 @@ Item {
     return out
   }
 
+  readonly property var allVariations: {
+    var custom = (root.service && Array.isArray(root.service.customVariations)) ? root.service.customVariations : []
+    return custom.concat(Model.ALL_COLOR_VARIATIONS)
+  }
+
   readonly property var filteredVariations: {
-    var all = Model.ALL_COLOR_VARIATIONS
+    var all = root.allVariations
     var cat = root.activeCategory
     var q = String(root.searchQuery || "").trim().toLowerCase()
     var out = []
@@ -76,7 +84,7 @@ Item {
       var item = all[i]
       if (cat !== "all" && item.category !== cat) continue
       if (q) {
-        var hay = (item.name + " " + item.accentHex + " " + item.bgHex + " " + item.category).toLowerCase()
+        var hay = (item.name + " " + item.accentHex + " " + item.bgHex + " " + item.category + " " + (item.harmony || "")).toLowerCase()
         if (hay.indexOf(q) === -1) continue
       }
       out.push(item)
@@ -92,10 +100,13 @@ Item {
   function open(payloadJson) {
     var payload = {}
     try { payload = JSON.parse(payloadJson || "{}") || {} } catch (e) {}
-    if (payload.tab === "wallpapers") activeTab = 2
-    else if (payload.tab === "creator") activeTab = 1
+    if (payload.tab === "plugins" || payload.tab === "targets") activeTab = 4
+    else if (payload.tab === "wallpapers") activeTab = 3
+    else if (payload.tab === "creator") activeTab = 2
+    else if (payload.tab === "chooser" || payload.tab === "randomizer") activeTab = 1
     else if (payload.tab === "colors" || payload.tab === "variations") activeTab = 0
     syncFromService()
+    if (service && typeof service.refreshPluginStates === "function") service.refreshPluginStates()
     statusMessage = ""
     statusError = false
     opened = true
@@ -117,11 +128,35 @@ Item {
 
   function syncFromService() {
     if (!service) return
+    editingTarget = service.syncTogether !== false ? "all" : (editingTarget === "all" ? "desktop" : editingTarget)
+    var targetEntry = service.specForTarget(editingTarget === "all" ? "desktop" : editingTarget)
+    if (targetEntry && targetEntry.paletteSpec) {
+      loadSpecIntoStudio(
+        targetEntry.paletteSpec,
+        targetEntry.showWordmark,
+        targetEntry.presetId || "",
+        "",
+        targetEntry.wordmarkText || "OMARCHY",
+        true
+      )
+      if (targetEntry.etchMode) draftEtchMode = targetEntry.etchMode
+      return
+    }
     var pal = service.activePalette
     if (pal && pal.spec) {
       loadSpecIntoStudio(pal.spec, !service.currentPixelFieldClean, service.activePresetId || "", "", service.activeWordmarkText || "OMARCHY", true)
     }
     if (service.preferredEtchMode) draftEtchMode = service.preferredEtchMode
+  }
+
+  function switchEditingTarget(targetKey) {
+    editingTarget = targetKey
+    if (!service) return
+    var entry = service.specForTarget(targetKey)
+    if (entry && entry.paletteSpec) {
+      loadSpecIntoStudio(entry.paletteSpec, entry.showWordmark, entry.presetId || "", "", entry.wordmarkText || "OMARCHY", true)
+      if (entry.etchMode) draftEtchMode = entry.etchMode
+    }
   }
 
   function loadSpecIntoStudio(spec, showWm, presetId, labelName, wmText, adoptCount) {
@@ -145,8 +180,8 @@ Item {
 
     var accHsl = Model.rgbToHsl(Model.parseHexRgb(draftAccentHex))
     accentHue = accHsl.h
-    accentSat = Math.max(10, accHsl.s)
-    accentLight = Math.max(20, Math.min(90, accHsl.l))
+    accentSat = Math.max(5, accHsl.s)
+    accentLight = Math.max(8, Math.min(95, accHsl.l))
 
     var bgHsl = Model.rgbToHsl(Model.parseHexRgb(draftBgHex))
     bgLight = bgHsl.l
@@ -190,29 +225,56 @@ Item {
     if (autoApplyLive) applyLiveNow(true)
   }
 
+  function applyPickedChannelHex(channel, hex) {
+    var norm = Model.normalizeHex(hex, draftAccentHex)
+    loadSpecIntoStudio({
+      bgHex: channel === "bg" ? norm : draftBgHex,
+      accentHex: channel === "accent" ? norm : draftAccentHex,
+      secondaryHex: channel === "secondary" ? norm : draftSecondaryHex,
+      harmony: draftHarmony,
+      colorCount: draftColorCount
+    }, draftShowWordmark, "", draftName, null, false)
+    if (autoApplyLive) applyLiveNow(true)
+  }
+
+  function saveCurrentAsCustomVariation() {
+    if (!service || typeof service.addCustomVariation !== "function") return
+    var nameToSave = suggestedVariantName()
+    var entry = service.addCustomVariation(draftPaletteSpec, nameToSave)
+    if (entry) {
+      selectedPresetId = entry.id
+      statusError = false
+      statusMessage = strings.t("studio.chooser.savedCustom").arg(entry.name)
+    }
+  }
+
   function applyPreset(preset, labelName, presetId) {
-    loadSpecIntoStudio(preset, draftShowWordmark, presetId, labelName || "", null, preset.harmony === "prism")
+    loadSpecIntoStudio(preset, draftShowWordmark, presetId, labelName || "", null, preset.harmony === "prism" || preset.harmony === "spectrum" || preset.colorCount > 5)
     if (autoApplyLive) applyLiveNow(true)
   }
 
   function randomizeVariation() {
-    var spec = Model.generateRandomMixtureSpec(root.draftColorCount)
-    loadSpecIntoStudio(spec, draftShowWordmark, "", "", null, false)
+    var spec = Model.generateRandomSpectrumSpec(root.draftColorCount, { harmony: "random", bgMode: "any" })
+    loadSpecIntoStudio(spec, draftShowWordmark, "", spec.oklchLabel || "", null, false)
     if (autoApplyLive) applyLiveNow(true)
   }
 
   function applyLiveNow(silent) {
     if (!service) return
-    service.applyLivePalette(draftPaletteSpec, draftShowWordmark, selectedPresetId, draftEtchMode, draftWordmarkText)
+    var scope = service.syncTogether !== false ? "all" : root.editingTarget
+    service.applyLivePalette(draftPaletteSpec, draftShowWordmark, selectedPresetId, draftEtchMode, draftWordmarkText, scope)
     if (!silent) {
       statusError = false
-      statusMessage = strings.t("studio.status.applied")
+      statusMessage = scope === "all"
+        ? strings.t("studio.status.applied")
+        : strings.t("studio.status.appliedTarget").arg(scope)
     }
   }
 
   function followThemeNow() {
     if (!service) return
-    service.clearLiveOverride()
+    var scope = service.syncTogether !== false ? "all" : root.editingTarget
+    service.clearLiveOverride(scope)
     syncFromService()
     statusError = false
     statusMessage = strings.t("studio.status.reset")
@@ -362,28 +424,47 @@ Item {
             Item { Layout.fillWidth: true }
 
             Row {
-              spacing: Style.space(5)
+              spacing: Style.space(4)
 
               Button {
-                text: strings.t("studio.tab.variations") + " (" + Model.ALL_COLOR_VARIATIONS.length + ")"
+                text: strings.t("studio.tab.variations") + " (" + root.allVariations.length + ")"
                 iconText: "\u{F03D8}"
                 selected: root.activeTab === 0
                 bordered: true
+                fontSize: Style.font.caption
                 onClicked: root.activeTab = 0
               }
               Button {
-                text: strings.t("studio.tab.creator")
+                text: strings.t("studio.tab.chooser")
                 iconText: "\u{F049F}"
                 selected: root.activeTab === 1
                 bordered: true
+                fontSize: Style.font.caption
                 onClicked: root.activeTab = 1
+              }
+              Button {
+                text: strings.t("studio.tab.creator")
+                iconText: "\u{F03EB}"
+                selected: root.activeTab === 2
+                bordered: true
+                fontSize: Style.font.caption
+                onClicked: root.activeTab = 2
               }
               Button {
                 text: strings.t("studio.tab.wallpapers") + (root.service ? " (" + (Model.BUNDLED_WALLPAPERS.length + root.service.savedVariants.length) + ")" : "")
                 iconText: "\u{F02E9}"
-                selected: root.activeTab === 2
+                selected: root.activeTab === 3
                 bordered: true
-                onClicked: root.activeTab = 2
+                fontSize: Style.font.caption
+                onClicked: root.activeTab = 3
+              }
+              Button {
+                text: strings.t("studio.tab.plugins")
+                iconText: "\u{F0431}"
+                selected: root.activeTab === 4
+                bordered: true
+                fontSize: Style.font.caption
+                onClicked: root.activeTab = 4
               }
             }
 
@@ -573,14 +654,14 @@ Item {
                   }
                   Item { Layout.fillWidth: true }
                   Repeater {
-                    model: [5, 16, 32, 64, 100]
+                    model: [5, 16, 32, 64, 100, 180, 240]
                     delegate: Button {
                       required property int modelData
                       text: String(modelData)
                       selected: root.draftColorCount === modelData
                       bordered: true
                       fontSize: Math.max(10, Style.font.caption - 1)
-                      horizontalPadding: Style.space(6)
+                      horizontalPadding: Style.space(5)
                       verticalPadding: Style.space(2)
                       onClicked: {
                         root.draftColorCount = modelData
@@ -662,6 +743,53 @@ Item {
                 }
               }
 
+              // Target Sync Pill Bar (Together vs Individual Target)
+              RowLayout {
+                Layout.fillWidth: true
+                spacing: Style.space(4)
+
+                Button {
+                  text: (!root.service || root.service.syncTogether !== false)
+                    ? strings.t("studio.plugins.targetAll")
+                    : strings.t("studio.plugins.editingTarget")
+                  selected: !root.service || root.service.syncTogether !== false
+                  bordered: true
+                  fontSize: Math.max(10, Style.font.caption - 1)
+                  horizontalPadding: Style.space(6)
+                  verticalPadding: Style.space(2)
+                  onClicked: {
+                    if (!root.service) return
+                    var next = root.service.syncTogether === false
+                    root.service.setSyncTogether(next)
+                    root.editingTarget = next ? "all" : "desktop"
+                  }
+                }
+
+                Repeater {
+                  model: [
+                    { key: "desktop", labelKey: "studio.plugins.targetDesktop" },
+                    { key: "lockscreen", labelKey: "studio.plugins.targetLockscreen" },
+                    { key: "lukspage", labelKey: "studio.plugins.targetLukspage" }
+                  ]
+                  delegate: Button {
+                    required property var modelData
+                    readonly property bool syncAll: !root.service || root.service.syncTogether !== false
+                    readonly property bool targetOn: !root.service || !root.service.targets || root.service.targets[modelData.key] !== false
+                    text: root.strings.t(modelData.labelKey)
+                    selected: syncAll ? targetOn : (root.editingTarget === modelData.key)
+                    bordered: true
+                    fontSize: Math.max(10, Style.font.caption - 1)
+                    horizontalPadding: Style.space(6)
+                    verticalPadding: Style.space(2)
+                    onClicked: {
+                      if (!root.service) return
+                      if (syncAll) root.service.setTargetEnabled(modelData.key, !targetOn)
+                      else root.switchEditingTarget(modelData.key)
+                    }
+                  }
+                }
+              }
+
               Item { Layout.fillHeight: true }
 
               // Always-Visible Save & Apply Wallpaper Box
@@ -733,7 +861,7 @@ Item {
               }
             }
 
-            // ---- Right Column: Tab 0 (328+ Variations), Tab 1 (Creator), Tab 2 (Wallpapers) ----
+            // ---- Right Column: Tab 0 (Variations), Tab 1 (10M Chooser), Tab 2 (Creator), Tab 3 (Wallpapers), Tab 4 (Plugins) ----
             Item {
               id: rightColumn
               anchors {
@@ -876,6 +1004,19 @@ Item {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.applyPreset(varCell.modelData, varCell.modelData.name, varCell.modelData.id)
                       }
+
+                      Button {
+                        visible: String(varCell.modelData.id || "").indexOf("custom-") === 0
+                        anchors.top: parent.top
+                        anchors.right: parent.right
+                        anchors.margins: Style.space(5)
+                        z: 2
+                        text: "×"
+                        fontSize: Math.max(9, Style.font.caption - 2)
+                        horizontalPadding: Style.space(4)
+                        verticalPadding: 0
+                        onClicked: if (root.service) root.service.removeCustomVariation(varCell.modelData.id)
+                      }
                     }
                   }
                 }
@@ -891,11 +1032,19 @@ Item {
                 }
               }
 
-              // TAB 1: Custom Color Creator
+              // TAB 1: 10M Randomized Color Chooser & Continuous Spectrum Picker
+              ChooserTab {
+                anchors.fill: parent
+                visible: root.activeTab === 1
+                panelRoot: root
+                strings: strings
+              }
+
+              // TAB 2: Custom Color Creator
               Flickable {
                 id: creatorFlick
                 anchors.fill: parent
-                visible: root.activeTab === 1
+                visible: root.activeTab === 2
                 clip: true
                 contentWidth: width
                 contentHeight: creatorColumn.implicitHeight + Style.space(8)
@@ -906,7 +1055,20 @@ Item {
                   width: creatorFlick.width - Style.space(6)
                   spacing: Style.space(10)
 
-                  PanelSectionHeader { text: strings.t("studio.creator.title") }
+                  RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Style.space(8)
+                    PanelSectionHeader { text: strings.t("studio.creator.title") }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                      textFormat: Text.PlainText
+                      text: root.draftPerceptualName + " · CR " + root.draftContrast.toFixed(1) + ":1"
+                      color: root.draftContrast >= 4.5 ? "#9ece6a" : (root.draftContrast >= 3.0 ? "#e0af68" : Commons.Color.urgent)
+                      font.family: Style.font.family
+                      font.pixelSize: Style.font.caption
+                      font.bold: true
+                    }
+                  }
 
                   Flow {
                     Layout.fillWidth: true
@@ -1094,7 +1256,7 @@ Item {
                         }
                         PanelSlider {
                           Layout.fillWidth: true
-                          minimum: 20; maximum: 90; step: 1; integer: true
+                          minimum: 8; maximum: 95; step: 1; integer: true
                           value: root.accentLight
                           fillColor: root.draftAccentHex
                           onMoved: function(v) { root.accentLight = v; root.updateAccentFromSliders() }
@@ -1202,7 +1364,7 @@ Item {
                         }
                         PanelSlider {
                           Layout.fillWidth: true
-                          minimum: 0; maximum: 92; step: 1; integer: true
+                          minimum: 0; maximum: 96; step: 1; integer: true
                           value: root.bgLight
                           onMoved: function(v) { root.bgLight = v; root.updateBgFromSlider() }
                         }
@@ -1273,10 +1435,10 @@ Item {
                 }
               }
 
-              // TAB 2: Wallpapers
+              // TAB 3: Wallpapers
               ColumnLayout {
                 anchors.fill: parent
-                visible: root.activeTab === 2
+                visible: root.activeTab === 3
                 spacing: Style.space(8)
 
                 Flickable {
@@ -1376,7 +1538,7 @@ Item {
                             fontSize: Style.font.caption
                             onClicked: {
                               root.loadSpecIntoStudio(savedCard.modelData, savedCard.modelData.showWordmark, "", savedCard.modelData.name, savedCard.modelData.wordmarkText || "OMARCHY", true)
-                              root.activeTab = 1
+                              root.activeTab = 2
                             }
                           }
                           Button {
@@ -1461,7 +1623,7 @@ Item {
                             fontSize: Style.font.caption
                             onClicked: {
                               if (bundledCard.preset) root.loadSpecIntoStudio(bundledCard.preset, bundledCard.modelData.showWordmark, bundledCard.preset.id, bundledCard.modelData.name, "OMARCHY", true)
-                              root.activeTab = 1
+                              root.activeTab = 2
                             }
                           }
                         }
@@ -1480,6 +1642,14 @@ Item {
                     if (root.service) root.service.openSelector()
                   }
                 }
+              }
+
+              // TAB 4: Cohesive Targets & Plugins
+              PluginsTab {
+                anchors.fill: parent
+                visible: root.activeTab === 4
+                panelRoot: root
+                strings: strings
               }
             }
           }
