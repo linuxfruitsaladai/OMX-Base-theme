@@ -36,7 +36,7 @@ Pure `#000000` OLED surfaces paired with high-contrast `#b8c2e8` / `#dce4ff` tex
 ### 2. Guided Setup, Independent Targets & OMX-Base Studio
 Set **Wallpaper**, **Lock Screen (`OMX-LockScreen-LFS`)**, and **LUKS Boot (`OMX-Lukspage`)** independently or sync **All 3 Together** inside **OMX-Base Studio**:
 
-![OMX-Base Suite Quick Setup & Independent Target Configuration](assets/demo-setup-install.gif)
+![OMX-Base Suite Quick Setup & Independent Target Configuration](assets/demo-studio-workflow.gif)
 
 ### 3. Interactive PixelField Engine & 1–5c Quirky Palettes
 <table>
