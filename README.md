@@ -33,7 +33,12 @@ Pure `#000000` OLED surfaces paired with high-contrast `#b8c2e8` / `#dce4ff` tex
 
 ![OMX-Base-theme desktop preview](preview.png)
 
-### 2. Interactive PixelField Engine
+### 2. Guided Setup, Independent Targets & OMX-Base Studio
+Set **Wallpaper**, **Lock Screen (`OMX-LockScreen-LFS`)**, and **LUKS Boot (`OMX-Lukspage`)** independently or sync **All 3 Together** inside **OMX-Base Studio**:
+
+![OMX-Base Suite Quick Setup & Independent Target Configuration](assets/demo-setup-install.gif)
+
+### 3. Interactive PixelField Engine & 1–5c Quirky Palettes
 <table>
   <tr>
     <td align="center" width="33%">
@@ -54,8 +59,14 @@ Pure `#000000` OLED surfaces paired with high-contrast `#b8c2e8` / `#dce4ff` tex
   </tr>
 </table>
 
-### 3. Five More Color Variations & Multi-Color Studio Demos
-Every variation ships as a tiny `1920×1080` indexed PNG (for zero-daemon live rendering + static picker previews), and **Prism / Mixture** lets you stretch any palette across **5 to 100 colors** with your own **custom pixel wordmark**.
+<p align="center">
+  <img src="assets/demo-quirky-5c.gif" alt="500 curated 1-5c Mono, Dual-Color, Triadic & Quirky OKLab/OKLCH palettes" width="780" />
+  <br />
+  <sub><b>1–5c Quirky, Mono, Dual-Tone &amp; 10M OKLab/OKLCH Spectrum Showcase</b></sub>
+</p>
+
+### 4. Bundled Variation Previews
+Every prebuilt variation ships as a tiny `1920×1080` indexed PNG (for zero-daemon live rendering + static picker previews), and the **500 Curated Variations + 10M Randomizer** let you explore **1 to 5 colors** across any harmony with your own **custom pixel wordmark**.
 
 <table>
   <tr>
@@ -130,7 +141,7 @@ Every variation ships as a tiny `1920×1080` indexed PNG (for zero-daemon live r
    ```bash
    omarchy plugin add https://github.com/linuxfruitsaladai/OMX-Base-theme.git --enable
    ```
-2. **Install the immutable `omx-base` OLED theme + 9 colored wallpapers** (safe to run inside the git checkout — `install.sh` detects `.git` and leaves your plugin checkout writable for future `omarchy plugin update` pulls!):
+2. **Install the immutable `omx-base` OLED theme + 7 prebuilt wallpapers** (safe to run inside the git checkout — `install.sh` detects `.git` and leaves your plugin checkout writable for future `omarchy plugin update` pulls! Pass `--only bg`, `lock`, `luks` or omit for the suite):
    ```bash
    ~/.config/omarchy/plugins/linuxfruitsaladai.omx-base-bg/install.sh
    ```
@@ -180,7 +191,7 @@ git pull && ./install.sh
 # Open OMX-Base Color & Wallpaper Studio (or click bar palette icon / middle-click desktop)
 omarchy-shell shell summon linuxfruitsaladai.omx-base-bg
 
-# Cycle through the 9 bundled colored PixelField wallpapers & clean mode
+# Cycle through the 7 prebuilt PixelField wallpapers & clean mode
 omarchy theme bg next
 
 # Use stock app icons with no theme tint/overlay
@@ -273,17 +284,17 @@ journalctl --user --since "1 minute ago" --no-pager | grep -iE "omx-base|RangeEr
 | `manifest.json` | Root Omarchy plugin manifest (`linuxfruitsaladai.omx-base-bg`, `service` + `bar-widget` + `panel`, `clonedFrom: omarchy.background`) |
 | `Background.qml` | Cloned `omarchy.background` service managing desktop PixelField, shared `state.json` target sync, and companion plugin lifecycle |
 | `BarWidget.qml` | Status-bar palette button with live accent dot |
-| `Panel.qml` | **OMX-Base Studio** overlay (`Variations`, `10M Chooser`, `Creator`, `Wallpapers`, `Plugins`, 5–240 color set, custom wordmark) |
-| `SpectrumPicker.qml`, `ChooserTab.qml`, `PluginsTab.qml` | 2D continuous 24-bit OKLCH spectrum canvas, 10M Randomized Color Chooser, and cohesive Desktop/Lock/LUKS plugin manager |
-| `DesktopPixelField.qml` | Dual-canvas (`fieldCanvas` + `wordmarkCanvas`) renderer, 5–240 color distribution, custom wordmark grid, orbs, ripples, & auto-pause |
-| `PixelFieldModel.js` | Noise & Bayer engine, OKLab/OKLCH 10M-color perceptual math, `7×11` pixel font, 400+ presets, 12 harmonies, & full-spectrum randomizers |
+| `Panel.qml` | **OMX-Base Studio** overlay (`Variations (500)`, `10M Randomizer`, `Creator`, `Wallpapers (7)`, `Plugins`, `1–5` color set, custom wordmark) |
+| `SpectrumPicker.qml`, `ChooserTab.qml`, `PluginsTab.qml` | 2D continuous 24-bit OKLCH spectrum canvas, 10M Randomized Color Chooser, and independent/synced Desktop, Lock & LUKS manager |
+| `DesktopPixelField.qml` | Dual-canvas (`fieldCanvas` + `wordmarkCanvas`) renderer, `1–5` color stops, custom wordmark grid, orbs, ripples, & auto-pause |
+| `PixelFieldModel.js` | Noise & Bayer engine, OKLab/OKLCH 10M-color perceptual math, `7×11` pixel font, `500` presets, `13` harmonies (`quirky`), & full-spectrum randomizers |
 | `plugins/omx-lockscreen-lfs/` | Integrated `OMX-LockScreen-LFS` (`clonedFrom: omarchy.lock`, `keepLoaded: true`) watching shared `state.json` live |
 | `plugins/omx-lukspage/` | Integrated `OMX-Lukspage` boot splash (`SHA256SUMS`-verified initramfs hook/UI + live preview watching `state.json`) |
-| `render_wallpaper.py` | Zero-dependency Python stdlib renderer writing 4-bit/8-bit indexed `1920×1080` PixelField PNGs (5–240 OKLab/OKLCH stops) |
+| `render_wallpaper.py` | Zero-dependency Python stdlib renderer writing 4-bit/8-bit indexed `1920×1080` PixelField PNGs (`1–5` OKLab/OKLCH stops) |
 | `i18n/en.json` | Live-reloadable translation catalog for `BarWidget.qml`, `Panel.qml`, `ChooserTab.qml`, and `PluginsTab.qml` |
 | `colors.toml` | True-black OLED + TokyoLED color palette (drives terminal, Hyprland, btop, Neovim, VS Code, & shell themes) |
-| `backgrounds/1..9-*.png` | 9 curated `1920×1080` PixelField wallpapers (TokyoLED Blue, Clean, Cyan, Violet, Rose, Emerald, Amber, Crimson, OLED Silver) |
-| `preview.png`, `assets/` | Theme preview, banner, 3 engine GIFs, and 5 color-variation GIFs |
+| `backgrounds/1..6,9-*.png` | 7 curated `1920×1080` PixelField wallpapers (TokyoLED Blue, Clean, Cyan, Violet, Rose, Emerald, OLED Silver) |
+| `preview.png`, `assets/` | Theme preview, banner, setup/5c-quirky GIFs, 3 engine GIFs, and 5 color-variation GIFs |
 | `install.sh`, `uninstall.sh` | Staging-validated immutable installer (`--only bg,lock,luks` or all together) and backed-up uninstaller |
 
 ---
