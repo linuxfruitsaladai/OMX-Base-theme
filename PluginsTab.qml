@@ -119,13 +119,15 @@ Flickable {
           spacing: Style.space(6)
 
           Button {
-            text: root.strings.t("studio.plugins.installBoth")
+            text: (!root.svc || !root.svc.lockscreenInstalled || !root.svc.lukspageInstalled)
+              ? root.strings.t("studio.plugins.installBoth")
+              : root.strings.t("studio.plugins.enableBoth")
             iconText: "\u{F0431}"
             selected: true
             bordered: true
             fontSize: Style.font.caption
             accent: root.panelRoot.draftAccentHex
-            enabled: !!root.svc && !root.svc.busyPluginAction
+            enabled: !!root.svc && !root.svc.busyPluginAction && (!root.svc.lockscreenInstalled || !root.svc.lukspageInstalled || !root.svc.lockscreenEnabled || !root.svc.lukspageEnabled)
             onClicked: if (root.svc) root.svc.installOrEnableSubPlugin("both", true)
           }
 
