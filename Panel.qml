@@ -775,7 +775,7 @@ Item {
                     required property var modelData
                     readonly property bool syncAll: !root.service || root.service.syncTogether !== false
                     readonly property bool targetOn: !root.service || !root.service.targets || root.service.targets[modelData.key] !== false
-                    text: root.strings.t(modelData.labelKey)
+                    text: strings.t(modelData.labelKey)
                     selected: syncAll ? targetOn : (root.editingTarget === modelData.key)
                     bordered: true
                     fontSize: Math.max(10, Style.font.caption - 1)
